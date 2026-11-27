@@ -1,0 +1,660 @@
+/* NativeSHVC rr.h backend for GLES 3.2. No Vulkan or window-system dependency.
+ * Logical texture rows run from GL's bottom upwards; presentation flips once.
+ * Single-sample prototype; engine geometry is vertex-pulled from an SSBO.
+ */
+#include "host.h"
+#include "rr.h"
+#include <GLES3/gl31.h>
+#include <SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define NT 16384
+#define NS 256
+static SDL_GLContext ctx;
+typedef struct {
+  GLuint name, fbo, depth, ring[3];
+  unsigned char *cpu;
+  int slot, dirty;
+  int w, h, layers, format, array, fresh, own;
+} Texture;
+static Texture tex[NT], screens[13];
+static GLuint vs[RR_PROGRAMS], fs[RR_PROGRAMS], game[NS], game_mesh[NS],
+    prog[RR_PROGRAMS][NS], ubo, ssbo, vao;
+static int width, height;
+static char *preloaded[5];
+static FILE *timings;
+static uint64_t last_present;
+static unsigned long frames;
+static void fatal(const char *s) {
+  fprintf(stderr, "GLES: %s (error 0x%x)\n", s, glGetError());
+  exit(1);
+}
+static char *readfile(const char *name) {
+  char path[2048];
+  snprintf(path, sizeof path, "%s/shaders/%s", host_resource_dir(), name);
+  FILE *f = fopen(path, "rb");
+  if (!f) {
+    fprintf(stderr, "missing shader %s\n", path);
+    exit(1);
+  }
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  rewind(f);
+  char *s = calloc(n + 1, 1);
+  if (fread(s, 1, n, f) != (size_t)n)
+    fatal("shader read");
+  fclose(f);
+  return s;
+}
+static GLuint compile(GLenum type, const char *s) {
+  GLuint v = glCreateShader(type);
+  glShaderSource(v, 1, &s, NULL);
+  glCompileShader(v);
+  GLint ok;
+  glGetShaderiv(v, GL_COMPILE_STATUS, &ok);
+  if (!ok) {
+    char log[8192];
+    glGetShaderInfoLog(v, sizeof log, NULL, log);
+    fprintf(stderr, "%s\n", log);
+    fatal("shader compile");
+  }
+  return v;
+}
+static GLuint program(int p, int g) {
+  if (prog[p][g])
+    return prog[p][g];
+  GLuint v = glCreateProgram();
+  glAttachShader(v, vs[p]);
+  glAttachShader(v, g ? (p == 17 ? game_mesh[g] : game[g]) : fs[p]);
+  glLinkProgram(v);
+  GLint ok;
+  glGetProgramiv(v, GL_LINK_STATUS, &ok);
+  if (!ok) {
+    char log[8192];
+    glGetProgramInfoLog(v, sizeof log, NULL, log);
+    fprintf(stderr, "program %d/%d: %s\n", p, g, log);
+    fatal("link");
+  }
+  return prog[p][g] = v;
+}
+static GLenum target(Texture *t) {
+  return t->array ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
+}
+static void destroy(Texture *t) {
+  if (t->cpu) {
+    glDeleteTextures(3, t->ring);
+    free(t->cpu);
+  } else
+    glDeleteTextures(1, &t->name);
+  glDeleteFramebuffers(1, &t->fbo);
+  glDeleteRenderbuffers(1, &t->depth);
+  memset(t, 0, sizeof *t);
+}
+static void create(Texture *t, int w, int h, int layers, int format, int array,
+                   int depth, int mips) {
+  destroy(t);
+  t->w = w;
+  t->h = h;
+  t->layers = layers;
+  t->format = format;
+  t->array = array;
+  t->fresh = 1;
+  t->own = depth == 2;
+  glGenTextures(1, &t->name);
+  GLenum tt = target(t);
+  glBindTexture(tt, t->name);
+  GLenum internal = format == RR_R8U    ? GL_R8UI
+                    : format == RR_R32U ? GL_R32UI
+                                        : GL_RGBA8;
+  int levels = 1;
+  if (mips) {
+    int x = w > h ? w : h;
+    while (x > 1) {
+      levels++;
+      x >>= 1;
+    }
+  }
+  if (array)
+    glTexStorage3D(tt, levels, internal, w, h, layers);
+  else
+    glTexStorage2D(tt, levels, internal, w, h);
+  glTexParameteri(tt, GL_TEXTURE_MIN_FILTER,
+                  mips ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
+  glTexParameteri(tt, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(tt, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(tt, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  /* Defined zero contents for every layer and mip. */
+  glGenFramebuffers(1, &t->fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+  for (int level = 0; level < levels; level++)
+    for (int layer = 0; layer < (array ? layers : 1); layer++) {
+      if (array)
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t->name,
+                                  level, layer);
+      else
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tt,
+                               t->name, level);
+      if (format == RR_BGRA8) {
+        float zero[4] = {0};
+        glClearBufferfv(GL_COLOR, 0, zero);
+      } else {
+        GLuint zero[4] = {0};
+        glClearBufferuiv(GL_COLOR, 0, zero);
+      }
+    }
+  if (array)
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t->name, 0,
+                              0);
+  else
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tt, t->name,
+                           0);
+  if (depth) {
+    glGenRenderbuffers(1, &t->depth);
+    glBindRenderbuffer(GL_RENDERBUFFER, t->depth);
+    glRenderbufferStorage(
+        GL_RENDERBUFFER,
+        depth == 2 ? GL_DEPTH_COMPONENT32F : GL_DEPTH24_STENCIL8, w, h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER,
+                              depth == 2 ? GL_DEPTH_ATTACHMENT
+                                         : GL_DEPTH_STENCIL_ATTACHMENT,
+                              GL_RENDERBUFFER, t->depth);
+  }
+  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    fatal("framebuffer");
+}
+static Texture *lookup(int id) {
+  if (id > 0 && id < NT)
+    return &tex[id];
+  if (id < 0 && id >= -12)
+    return &screens[-id - 1];
+  return NULL;
+}
+int rr_samples(void) { return 1; }
+int rr_samples_at_most(int n) {
+  (void)n;
+  return 1;
+}
+int rr_depth_own(void) { return 1; }
+const char *rr_shader_ext(void) { return "gles"; }
+const char *rr_name(void) { return "GLES 3.1 SDL2"; }
+int rr_open(void) {
+  SDL_Window *w = host_window_handle();
+  ctx = SDL_GL_CreateContext(w);
+  if (!ctx) {
+    fprintf(stderr, "GL context: %s\n", SDL_GetError());
+    return 0;
+  }
+  SDL_GL_MakeCurrent(w, ctx);
+  SDL_GL_SetSwapInterval(getenv("STUNTRASER_SWAP_INTERVAL")
+                             ? atoi(getenv("STUNTRASER_SWAP_INTERVAL"))
+                             : 1);
+  fprintf(stderr, "SDL video=%s swap=%d\n", SDL_GetCurrentVideoDriver(),
+          SDL_GL_GetSwapInterval());
+  fprintf(stderr, "GLES vendor=%s renderer=%s version=%s\n",
+          glGetString(GL_VENDOR), glGetString(GL_RENDERER),
+          glGetString(GL_VERSION));
+  GLuint samplers[2];
+  glGenSamplers(2, samplers);
+  for (int i = 0; i < 2; i++) {
+    glSamplerParameteri(samplers[i], GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glSamplerParameteri(samplers[i], GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S,
+                        i ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T,
+                        i ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+  }
+  for (int j = 0; j < RR_TEX_SLOTS; j++)
+    glBindSampler(j + 2, samplers[j == 1 || j == 6]);
+  glGenVertexArrays(1, &vao);
+  glBindVertexArray(vao);
+  glGenBuffers(1, &ubo);
+  glGenBuffers(1, &ssbo);
+  for (int k = 0; k < RR_PROGRAMS; k++) {
+    char name[64];
+    snprintf(name, sizeof name, "%d.vert", k);
+    char *s = readfile(name);
+    vs[k] = compile(GL_VERTEX_SHADER, s);
+    free(s);
+    snprintf(name, sizeof name, "%d.frag", k);
+    s = readfile(name);
+    fs[k] = compile(GL_FRAGMENT_SHADER, s);
+    free(s);
+  }
+  /* Link before the game clock starts, including game materials that would
+     otherwise introduce a long stall at the first terrain/water draw. */
+  for (int k = 0; k < RR_PROGRAMS; k++)
+    program(k, 0);
+  static const char *materials[] = {"fade.gles", "ground.gles", "ocean.gles",
+                                    "pause_blur.gles", "terrain.gles"};
+  for (int k = 0; k < 5; k++) {
+    int id = NS - 1 - k;
+    preloaded[k] = readfile(materials[k]);
+    game[id] = compile(GL_FRAGMENT_SHADER, preloaded[k]);
+    char meshname[80];
+    snprintf(meshname, sizeof meshname, "%.*s.mesh.gles",
+             (int)(strlen(materials[k]) - 5), materials[k]);
+    char *ms = readfile(meshname);
+    game_mesh[id] = compile(GL_FRAGMENT_SHADER, ms);
+    free(ms);
+    program(6, id);
+    program(7, id);
+    program(17, id);
+  }
+  const char *p = getenv("STUNTRASER_TIMINGS");
+  if (p) {
+    timings = fopen(p, "w");
+    if (timings) {
+      setvbuf(timings, NULL, _IOFBF, 8*1024*1024);
+      fprintf(timings, "frame,update,between,present_interval_ms,submit_ms,"
+                       "upload_ms,passes_ms,swap_ms\n");
+    }
+  }
+  SDL_GL_MakeCurrent(w, NULL);
+  return 1;
+}
+void rr_window(void) {}
+int rr_draw(rr_frame *f) {
+  SDL_Window *w = host_window_handle();
+  SDL_GL_MakeCurrent(w, ctx);
+  uint64_t begin = host_ticks_ns();
+  host_window_pixels(&width, &height);
+  if (getenv("STUNTRASER_INTERNAL"))
+    sscanf(getenv("STUNTRASER_INTERNAL"), "%dx%d", &width, &height);
+  glBindVertexArray(vao);
+  glDisable(GL_SCISSOR_TEST);
+  glColorMask(1, 1, 1, 1);
+  glDepthMask(1);
+  glStencilMask(255);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  for (unsigned k = 0; k < f->nshaders; k++) {
+    unsigned id = f->shaders[k].id;
+    if (id >= NS)
+      fatal("shader id");
+    char *s = calloc(f->shaders[k].size + 1, 1);
+    memcpy(s, f->shaders[k].code, f->shaders[k].size);
+    int cached = -1;
+    for (int j = 0; j < 5; j++)
+      if (!strcmp(s, preloaded[j])) {
+        cached = NS - 1 - j;
+        break;
+      }
+    if (cached >= 0) {
+      game[id] = game[cached];
+      game_mesh[id] = game_mesh[cached];
+      prog[6][id] = prog[6][cached];
+      prog[7][id] = prog[7][cached];
+      prog[17][id] = prog[17][cached];
+    } else
+      fatal("unrecognized game material");
+    free(s);
+    free((void *)f->shaders[k].code);
+    f->shaders[k].code = NULL;
+  }
+  f->nshaders = 0;
+  GLuint dirty_ids[NT];
+  size_t ndirty = 0;
+  for (size_t k = 0; k < f->ntexops; k++) {
+    rr_tex_op *o = &f->texops[k];
+    if (o->id >= NT)
+      fatal("texture id");
+    Texture *t = &tex[o->id];
+    if (o->op == RR_TEX_CREATE) {
+      create(t, o->w, o->h, o->layers ? o->layers : 1, o->format,
+             !!(o->flags & RR_TEX_ARRAY), 0, !!(o->flags & RR_TEX_MIPS));
+      if (!(o->flags & (RR_TEX_TARGET | RR_TEX_MIPS))) {
+        size_t bytes =
+            (size_t)t->w * t->h * t->layers * (t->format == RR_R8U ? 1 : 4);
+        t->cpu = calloc(bytes, 1);
+        if (!t->cpu)
+          fatal("texture shadow allocation");
+        t->ring[0] = t->name;
+      }
+      continue;
+    }
+    if (!t->name)
+      fatal("upload without texture");
+    GLenum tt = target(t);
+    glBindTexture(tt, t->name);
+    const void *data = f->upload + o->at;
+    void *converted = NULL;
+    if (t->format == RR_BGRA8) {
+      size_t n = (size_t)o->w * o->h;
+      unsigned char *p = malloc(n * 4);
+      const unsigned char *s = data;
+      for (size_t j = 0; j < n; j++) {
+        p[j * 4] = s[j * 4 + 2];
+        p[j * 4 + 1] = s[j * 4 + 1];
+        p[j * 4 + 2] = s[j * 4];
+        p[j * 4 + 3] = s[j * 4 + 3];
+      }
+      data = converted = p;
+    }
+    GLenum fmt = t->format == RR_BGRA8 ? GL_RGBA : GL_RED_INTEGER,
+           type = t->format == RR_R32U ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE;
+    if (t->cpu) {
+      int bpp = t->format == RR_R8U ? 1 : 4;
+      for (unsigned y = 0; y < o->h; y++)
+        memcpy(t->cpu + ((size_t)(o->y + y) * t->w + o->x) * bpp,
+               (const unsigned char *)data + (size_t)y * o->w * bpp,
+               (size_t)o->w * bpp);
+      if (!t->dirty) {
+        t->dirty = 1;
+        dirty_ids[ndirty++] = o->id;
+      }
+    } else if (t->array)
+      glTexSubImage3D(tt, 0, o->x, o->y, 0, o->w, o->h, 1, fmt, type, data);
+    else
+      glTexSubImage2D(tt, 0, o->x, o->y, o->w, o->h, fmt, type, data);
+    free(converted);
+    t->fresh = 0;
+  }
+  /* Rotate CPU-written textures instead of blocking on last frame's
+     texture reads. Shadows preserve partial writes and untouched atlas cells.
+   */
+  for (size_t k = 0; k < ndirty; k++) {
+    Texture *t = &tex[dirty_ids[k]];
+    t->dirty = 0;
+    if (!t->cpu)
+      continue;
+    t->slot = (t->slot + 1) % 3;
+    GLenum tt = target(t), internal = t->format == RR_R8U    ? GL_R8UI
+                                      : t->format == RR_R32U ? GL_R32UI
+                                                             : GL_RGBA8;
+    if (!t->ring[t->slot]) {
+      glGenTextures(1, &t->ring[t->slot]);
+      glBindTexture(tt, t->ring[t->slot]);
+      if (t->array)
+        glTexStorage3D(tt, 1, internal, t->w, t->h, t->layers);
+      else
+        glTexStorage2D(tt, 1, internal, t->w, t->h);
+      glTexParameteri(tt, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+      glTexParameteri(tt, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+      glTexParameteri(tt, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(tt, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    t->name = t->ring[t->slot];
+    glBindTexture(tt, t->name);
+    GLenum fmt = t->format == RR_BGRA8 ? GL_RGBA : GL_RED_INTEGER,
+           type = t->format == RR_R32U ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE;
+    if (t->array)
+      glTexSubImage3D(tt, 0, 0, 0, 0, t->w, t->h, t->layers, fmt, type, t->cpu);
+    else
+      glTexSubImage2D(tt, 0, 0, 0, t->w, t->h, fmt, type, t->cpu);
+  }
+  /* Read-only word texture replaces unavailable vertex SSBOs on H700. */
+  static GLuint word_ring[3], uniform_ring[3];
+  if (!word_ring[0]) {
+    glGenTextures(3, word_ring);
+    glGenBuffers(3, uniform_ring);
+  }
+  GLuint words = word_ring[frames % 3];
+  ubo = uniform_ring[frames % 3];
+  size_t rows = (f->data_words + 1023) / 1024;
+  if (!rows)
+    rows = 1;
+  uint32_t *padded = calloc(rows * 1024, 4);
+  if (!padded)
+    fatal("word texture allocation");
+  memcpy(padded, f->data, f->data_words * 4);
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, words);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, 1024, rows, 0, GL_RED_INTEGER,
+               GL_UNSIGNED_INT, padded);
+  free(padded);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+  glBindBuffer(GL_UNIFORM_BUFFER, ubo);
+  GLint alignment;
+  glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+  size_t stride = (sizeof(rr_uniform) + alignment - 1) / alignment * alignment;
+  unsigned char *blocks = calloc(f->nuniforms ? f->nuniforms : 1, stride);
+  if (!blocks)
+    fatal("uniform allocation");
+  for (size_t i = 0; i < f->nuniforms; i++)
+    memcpy(blocks + i * stride, &f->uniforms[i], sizeof(rr_uniform));
+  for (size_t pi = 0; pi < f->npasses; pi++) {
+    rr_pass *p = &f->passes[pi];
+    int tw = width, th = height;
+    if (p->target == RR_TARGET_TEXTURE) {
+      tw = tex[p->texture].w;
+      th = tex[p->texture].h;
+    }
+    for (size_t ci = p->first; ci < p->first + p->count; ci++) {
+      rr_uniform *u = (rr_uniform *)(blocks + f->cmds[ci].uniform * stride);
+      u->f[0][0] = tw;
+      u->f[0][1] = th;
+      u->f[0][2] = 1;
+      u->f[0][3] = 1;
+    }
+  }
+  glBufferData(GL_UNIFORM_BUFFER, (f->nuniforms ? f->nuniforms : 1) * stride,
+               blocks, GL_STREAM_DRAW);
+  free(blocks);
+  uint64_t uploaded = host_ticks_ns();
+  GLuint bound_names[RR_TEX_SLOTS];
+  GLenum bound_targets[RR_TEX_SLOTS];
+  for (int j = 0; j < RR_TEX_SLOTS; j++) {
+    bound_names[j] = ~0u;
+    bound_targets[j] = 0;
+  }
+  for (size_t pi = 0; pi < f->npasses; pi++) {
+    rr_pass *p = &f->passes[pi];
+    Texture *t;
+    if (p->target == RR_TARGET_TEXTURE) {
+      if (p->texture >= NT)
+        fatal("target id");
+      t = &tex[p->texture];
+    } else {
+      int i = p->target == RR_TARGET_EXTRA0    ? 0
+              : p->target == RR_TARGET_EXTRA1  ? 1
+              : p->target == RR_TARGET_FRAME   ? 2
+              : p->target == RR_TARGET_PICTURE ? 3
+              : p->target == RR_TARGET_SIDE    ? 4 + p->layer
+                                               : 12;
+      if (i > 12)
+        fatal("side target");
+      t = &screens[i];
+      if (!t->name || t->w != width || t->h != height ||
+          t->own != (p->depth_own != 0))
+        create(t, width, height, 1, RR_BGRA8, 0, p->depth_own ? 2 : 1, 0);
+      for (int j = 0; j < RR_TEX_SLOTS; j++)
+        bound_names[j] = ~0u;
+    }
+    if (!t->name)
+      fatal("pass target missing");
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    if (t->array)
+      glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t->name,
+                                0, p->layer);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(1, 1, 1, 1);
+    glDepthMask(1);
+    glStencilMask(255);
+    if (!p->load || t->fresh) {
+      if (t->format == RR_BGRA8)
+        glClearBufferfv(GL_COLOR, 0, p->clear);
+      else {
+        GLuint c[4] = {(GLuint)p->clear[0], 0, 0, 0};
+        glClearBufferuiv(GL_COLOR, 0, c);
+      }
+      t->fresh = 0;
+    }
+    if (t->depth) {
+      if (t->own) {
+        float d = p->depth_clear;
+        glClearBufferfv(GL_DEPTH, 0, &d);
+      } else
+        glClearBufferfi(GL_DEPTH_STENCIL, 0, 1, 0);
+    }
+    for (size_t ci = p->first; ci < p->first + p->count; ci++) {
+      rr_cmd *c = &f->cmds[ci];
+      if (!c->vertices || !c->instances)
+        continue;
+      rr_uniform u = f->uniforms[c->uniform];
+      u.f[0][0] = t->w;
+      u.f[0][1] = t->h;
+      u.f[0][2] = 1;
+      u.f[0][3] = 1;
+      int vx = 0, vy = 0, vw = t->w, vh = t->h;
+      if (c->space == RR_SPACE_VIEW && f->aspect > 0) {
+        if ((float)vw / vh > f->aspect) {
+          vw = (int)(vh * f->aspect + .5f);
+          vx = (t->w - vw) / 2;
+        } else {
+          vh = (int)(vw / f->aspect + .5f);
+          vy = (t->h - vh) / 2;
+        }
+      }
+      glViewport(vx, vy, vw, vh);
+      if (c->scissor) {
+        float sx = (float)vw / (c->space == RR_SPACE_VIEW ? f->width : t->w),
+              sy = (float)vh / (c->space == RR_SPACE_VIEW ? f->height : t->h);
+        int x = vx + (int)(u.f[2][0] * sx), y = vy + (int)(u.f[2][1] * sy);
+        int ex = vx + (int)(u.f[2][2] * sx + .5f),
+            ey = vy + (int)(u.f[2][3] * sy + .5f);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x, y, ex > x ? ex - x : 0, ey > y ? ey - y : 0);
+      } else
+        glDisable(GL_SCISSOR_TEST);
+      glUseProgram(program(c->program, c->shader));
+      glBindBufferRange(GL_UNIFORM_BUFFER, 0, ubo, c->uniform * stride,
+                        sizeof(rr_uniform));
+      for (int j = 0; j < RR_TEX_SLOTS; j++) {
+        Texture *s = lookup(c->tex[j]);
+        GLuint name = s ? s->name : 0;
+        GLenum tt = s ? target(s) : GL_TEXTURE_2D;
+        if (bound_names[j] != name || bound_targets[j] != tt) {
+          glActiveTexture(GL_TEXTURE0 + j + 2);
+          if (bound_targets[j] && bound_targets[j] != tt)
+            glBindTexture(bound_targets[j], 0);
+          glBindTexture(tt, name);
+          bound_names[j] = name;
+          bound_targets[j] = tt;
+        }
+      }
+      glColorMask(c->blend != RR_BLEND_NOCOLOUR, c->blend != RR_BLEND_NOCOLOUR,
+                  c->blend != RR_BLEND_NOCOLOUR, c->blend != RR_BLEND_NOCOLOUR);
+      if (c->blend == RR_BLEND_OVER && t->format == RR_BGRA8) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      } else
+        glDisable(GL_BLEND);
+      if (c->depth && t->depth) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(p->depth_greater ? GL_GEQUAL : GL_LEQUAL);
+        glDepthMask(c->depth != RR_DEPTH_KEEP);
+      } else {
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(0);
+      }
+      if (c->stencil && t->depth) {
+        glEnable(GL_STENCIL_TEST);
+        glStencilMask(c->write_mask);
+        glStencilFunc(c->stencil == RR_STENCIL_SET ? GL_ALWAYS : GL_EQUAL,
+                      c->ref, c->read_mask);
+        glStencilOp(GL_KEEP,
+                    c->stencil == RR_STENCIL_EQUAL_INC ? GL_INCR : GL_KEEP,
+                    c->stencil == RR_STENCIL_SET         ? GL_REPLACE
+                    : c->stencil == RR_STENCIL_EQUAL_INC ? GL_INCR
+                                                         : GL_KEEP);
+      } else
+        glDisable(GL_STENCIL_TEST);
+      if (c->cull) {
+        glEnable(GL_CULL_FACE);
+        glCullFace(c->cull == RR_CULL_FRONT ? GL_FRONT : GL_BACK);
+        glFrontFace(c->front_ccw ? GL_CCW : GL_CW);
+      } else
+        glDisable(GL_CULL_FACE);
+      if (c->bias || c->slope) {
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset((p->depth_greater ? 1 : -1) * c->slope,
+                        (p->depth_greater ? 1 : -1) * c->bias);
+      } else
+        glDisable(GL_POLYGON_OFFSET_FILL);
+      glDrawArraysInstanced(GL_TRIANGLES, 0, c->vertices, c->instances);
+    }
+    if (p->mips) {
+      glBindTexture(target(t), t->name);
+      glGenerateMipmap(target(t));
+    }
+  }
+  glDisable(GL_SCISSOR_TEST);
+  Texture *out = &screens[12];
+  if (out->name) {
+    int ww, hh;
+    SDL_GL_GetDrawableSize(w, &ww, &hh);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, out->fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBlitFramebuffer(0, 0, width, height, 0, hh, ww, 0, GL_COLOR_BUFFER_BIT,
+                      GL_NEAREST);
+  }
+  GLenum error = glGetError();
+  if (error != GL_NO_ERROR) {
+    fprintf(stderr, "GLES frame %lu error 0x%x\n", frames, error);
+    exit(1);
+  }
+  const char *shot = getenv("STUNTRASER_SHOT");
+  unsigned shot_every = getenv("STUNTRASER_SHOT_EVERY")
+                            ? strtoul(getenv("STUNTRASER_SHOT_EVERY"), NULL, 10)
+                            : 120;
+  if (shot && *shot && shot_every && frames % shot_every == shot_every - 1) {
+    uint32_t *px = malloc((size_t)width * height * 4);
+    int sw, sh;
+    rr_read(px, &sw, &sh);
+    SDL_GL_MakeCurrent(w, ctx);
+    FILE *fp = fopen(shot, "wb");
+    if (fp) {
+      fprintf(fp, "P6\n%d %d\n255\n", sw, sh);
+      for (int i = 0; i < sw * sh; i++) {
+        fputc(px[i] >> 16 & 255, fp);
+        fputc(px[i] >> 8 & 255, fp);
+        fputc(px[i] & 255, fp);
+      }
+      fclose(fp);
+    }
+    free(px);
+  }
+  uint64_t submitted = host_ticks_ns();
+  SDL_GL_SwapWindow(w);
+  uint64_t now = host_ticks_ns();
+  if (timings) {
+    fprintf(timings, "%lu,%llu,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n", frames,
+            (unsigned long long)f->update, f->between,
+            last_present ? (now - last_present) / 1e6 : 0, (now - begin) / 1e6,
+            (uploaded - begin) / 1e6, (submitted - uploaded) / 1e6,
+            (now - submitted) / 1e6);
+    if (getenv("STUNTRASER_LIVE_TIMINGS") && frames % 60 == 0)
+      fflush(timings);
+  }
+  last_present = now;
+  frames++;
+  SDL_GL_MakeCurrent(w, NULL);
+  return 1;
+}
+int rr_read(uint32_t *argb, int *w, int *h) {
+  Texture *t = &screens[12];
+  if (!t->name) {
+    *w = *h = 0;
+    return 0;
+  }
+  *w = t->w;
+  *h = t->h;
+  if (argb) {
+    SDL_GL_MakeCurrent(host_window_handle(), ctx);
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    glReadPixels(0, 0, *w, *h, GL_RGBA, GL_UNSIGNED_BYTE, argb);
+    for (int i = 0; i < *w * *h; i++) {
+      uint32_t c = argb[i];
+      argb[i] = (c & 0xff00ff00) | ((c & 255) << 16) | ((c >> 16) & 255);
+    }
+    SDL_GL_MakeCurrent(host_window_handle(), NULL);
+  }
+  return 1;
+}
+void rr_close(void) {
+  if (timings)
+    fclose(timings);
+  SDL_GL_DeleteContext(ctx);
+}

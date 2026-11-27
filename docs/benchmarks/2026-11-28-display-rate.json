@@ -1,0 +1,11 @@
+{
+  "samples": 1791,
+  "first_update": 1800,
+  "last_update": 3599,
+  "average_fps": 59.71216296553418,
+  "mean_frame_ms": 16.747006812953657,
+  "p99_frame_ms": 16.954692,
+  "one_percent_low_fps": 58.22597469076678,
+  "worst_frame_ms": 17.525217,
+  "distinct_update_ids": 1789
+}

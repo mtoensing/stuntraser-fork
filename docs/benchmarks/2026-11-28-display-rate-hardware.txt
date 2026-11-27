@@ -1,0 +1,5 @@
+Linux SCARAB_H 4.9.170 #13 SMP PREEMPT Thu Dec 25 12:15:52 CST 2025 aarch64 GNU/Linux
+internal=320x240 swap=0 screenshot_every=0 updates=3600
+1512000
+240000000
+49148

@@ -1,0 +1,24 @@
+{
+  "version": 4,
+  "name": "stuntraser.zip",
+  "items": ["Stuntraser.sh", "stuntraser/"],
+  "items_opt": [],
+  "attr": {
+    "title": "Stuntraser",
+    "porter": ["mtoensing"],
+    "desc": "Native Stunt Race FX prototype for KNULLI with NativeSHVC, SDL2 and Mali GLES rendering. Requires the player's own USA Rev 1 ROM. Work in progress.",
+    "desc_md": null,
+    "inst": "Copy your own Stunt Race FX (USA) (Rev 1) .sfc or .smc ROM into ports/stuntraser. SHA-1: 781e376ff453a83c7bcf72339abe6b842efd9c86. Game data is extracted locally on first launch.",
+    "inst_md": null,
+    "genres": ["racing"],
+    "image": null,
+    "rtr": false,
+    "exp": true,
+    "runtime": [],
+    "store": [],
+    "availability": "paid",
+    "reqs": [],
+    "arch": ["aarch64"],
+    "min_glibc": "2.35"
+  }
+}

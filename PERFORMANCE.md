@@ -156,3 +156,17 @@ internal resolution and 640 × 480 output. Mean frame interval was 16.747 ms,
 p99 was 17.598 ms, and the 1% low was 55.00 FPS. See the
 [recorded summary](docs/benchmarks/2026-11-28-v0.1.0-stock.json).
 The first course load is outside this interval and can briefly stutter.
+
+## RG34XX-SP on stock KNULLI, 2026-11-28
+
+The RG34XX-SP reports a 720 × 480 display mode (3:2). The port renders at
+320 × 240 and scales to the full display, so the 4:3 image stretches
+horizontally. The Easy Ride replay completed 3,600 updates through the
+PortMaster launcher with the stock `schedutil` CPU governor and no screenshot
+readbacks. Updates 1800–3599 averaged **59.54 FPS** (16.80 ms mean, 17.55 ms
+p99, 53.07 FPS 1% low). See the
+[recorded summary](docs/benchmarks/2026-11-28-rg34xx-sp-stock.json).
+
+On this device the renderer took 29.20 seconds to prepare all 36 shader
+programs with an empty cache and 0.05 seconds to load them from the cache.
+These times exclude course loading.

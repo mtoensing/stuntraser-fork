@@ -46,7 +46,8 @@ Use D-pad Left/Right or the left stick to steer. In Modern controls, a held
 D-pad direction takes priority over the stick. The face buttons accelerate,
 brake and boost with the native game's standard controller layout. Start confirms menus
 and pauses the race. Start or a face button exits the attract-mode demo.
-L/R perform sharp turns. Click the right stick (R3) to open settings.
+L/R perform sharp turns. Press Start during a race or hold Select and press
+Start to open settings. Clicking the right stick (R3) also opens settings.
 Choose **FPS COUNTER** to turn it on or off. It starts off for new saves
 and remembers your choice. PortMaster handles its exit shortcut.
 

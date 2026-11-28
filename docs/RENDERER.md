@@ -27,8 +27,10 @@ Vulkan, X11, Wayland and SDL3 are not used.
   overwriting the GPU's previous input. Render targets are not shadowed.
 - Three packet arenas and one queued frame allow game and render threads to
   overlap without reusing packet storage still read by the renderer.
-- Extended far scenery is disabled by default. Near-list geometry and parked
-  tyres remain; `STUNTRASER_FULL_DISTANCE=1` restores the upstream distance.
+- Extra scenery is culled against a camera-space distance limit of 8192 units. Near-list
+  geometry and parked tyres remain visible. `STUNTRASER_DRAW_DISTANCE=0` uses
+  the old near-list profile. `STUNTRASER_FULL_DISTANCE=1` enables the full
+  upstream distance.
 
 The backend currently uses shader-based vertex pulling instead of a separate
 vertex/index buffer layout because that is the native renderer interface.

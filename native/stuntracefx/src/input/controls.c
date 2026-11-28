@@ -528,6 +528,9 @@ static void touch_reset(void)
 
 static uint16_t touch_pad(const nshvc_input *in)
 {
+#ifdef STUNTRASER_CONTROLLER_ONLY
+    return 0;
+#endif
     int i, t, n = in->touches < FINGERS ? in->touches : FINGERS;
 
     if (n)
@@ -1011,6 +1014,9 @@ static void place(int i, float cx, float cy, float pt, float scale, float angle,
 
 void controls_draw(void)
 {
+#ifdef STUNTRASER_CONTROLLER_ONLY
+    return;
+#endif
     float w, h, pt, top, x, y;
     int i, brake = has(ROLE_BRAKE), boost = has(ROLE_BOOST);
 

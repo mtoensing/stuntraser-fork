@@ -33,13 +33,21 @@ part=part.replace('    for (;;) {\n',prime+'    for (;;) {\n',1)
 part=part.replace('        p = hs_packet;\n','        p = hs_packet;\n'+request,1)
 s=s[:start]+part+s[end:]
 write('loop.c',s)
-# Restrict rendering to the original near-list distance. Parked tyres of a
-# near car remain visible; this changes presentation only, not object logic.
+# Cull distant scenery after transforming it to camera space. Parked tyres
+# belong to a nearby car and must survive the extra-scenery cutoff.
 p=root/'native/stuntracefx/src/fx/fx_far.c'
 s=p.read_text()
-anchor='''        int32_t radius = (int16_t)rom_word((uint16_t)(shape + 0x10)), bias = (int16_t)rom_word((uint16_t)(shape + 0x05));'''
+anchor='    nparked = 0;'
+pos=s.index(anchor,s.index('void fx_far_pass(void)'))
+s=s[:pos]+'''    const char *limit = getenv("STUNTRASER_DRAW_DISTANCE");
+    long distance = limit ? strtol(limit, NULL, 10) : 8192;
+    int full = getenv("STUNTRASER_FULL_DISTANCE") != NULL;
+
+'''+s[pos:]
+anchor='        if (v[2] + radius < 0)'
 assert s.count(anchor)==1
-s=s.replace(anchor,'''        if (!getenv("STUNTRASER_FULL_DISTANCE") && !fx_ram[FX_FAR_BANK + rec + FX_FAR_PARKED])
+s=s.replace(anchor,'''        if (!full && !fx_ram[FX_FAR_BANK + rec + FX_FAR_PARKED] &&
+            (distance <= 0 || v[2] - radius > distance))
             continue;
 '''+anchor)
 write('fx_far.c',s)

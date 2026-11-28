@@ -89,7 +89,7 @@
 /* The pause button in the window's top left corner, for a pointer or a
    touch (the engine's input of 4.5); not on iOS, whose touch controls give
    Select and Start, as before. */
-#if KEY_EVENTS && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+#if KEY_EVENTS && !defined(STUNTRASER_CONTROLLER_ONLY) && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
 #define CORNER_BUTTON 1
 #else
 #define CORNER_BUTTON 0

@@ -178,6 +178,38 @@ int rr_samples_at_most(int n) {
 int rr_depth_own(void) { return 1; }
 const char *rr_shader_ext(void) { return "gles"; }
 const char *rr_name(void) { return "GLES 3.1 SDL2"; }
+/* Draw before the shader compiler starts. The 5x7 glyphs need only
+ * framebuffer clears, so the loading message has no shader dependency. */
+static void show_loading(SDL_Window *window) {
+  static const unsigned char glyphs[][7] = {
+      {16, 16, 16, 16, 16, 16, 31}, {14, 17, 17, 17, 17, 17, 14},
+      {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 17, 17, 17, 30},
+      {31, 4, 4, 4, 4, 4, 31},      {17, 25, 21, 19, 17, 17, 17},
+      {14, 17, 16, 23, 17, 17, 14}, {0, 0, 0, 0, 0, 0, 4},
+      {0, 0, 0, 0, 0, 0, 4},        {0, 0, 0, 0, 0, 0, 4}};
+  int width, height;
+  SDL_GL_GetDrawableSize(window, &width, &height);
+  const int scale = height >= 400 ? 3 : 2;
+  const int left =
+      width - 16 - (int)(sizeof glyphs / sizeof *glyphs) * 6 * scale;
+
+  glDisable(GL_SCISSOR_TEST);
+  glClearColor(0.04f, 0.07f, 0.12f, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glEnable(GL_SCISSOR_TEST);
+  glClearColor(0.86f, 0.94f, 1.0f, 1);
+  for (size_t letter = 0; letter < sizeof glyphs / sizeof *glyphs; letter++)
+    for (int row = 0; row < 7; row++)
+      for (int col = 0; col < 5; col++)
+        if (glyphs[letter][row] & (16 >> col)) {
+          glScissor(left + ((int)letter * 6 + col) * scale,
+                    16 + (6 - row) * scale, scale, scale);
+          glClear(GL_COLOR_BUFFER_BIT);
+        }
+  glDisable(GL_SCISSOR_TEST);
+  SDL_GL_SwapWindow(window);
+}
+
 int rr_open(void) {
   SDL_Window *w = host_window_handle();
   ctx = SDL_GL_CreateContext(w);
@@ -189,6 +221,7 @@ int rr_open(void) {
   SDL_GL_SetSwapInterval(getenv("STUNTRASER_SWAP_INTERVAL")
                              ? atoi(getenv("STUNTRASER_SWAP_INTERVAL"))
                              : 1);
+  show_loading(w);
   fprintf(stderr, "SDL video=%s swap=%d\n", SDL_GetCurrentVideoDriver(),
           SDL_GL_GetSwapInterval());
   fprintf(stderr, "GLES vendor=%s renderer=%s version=%s\n",
@@ -245,7 +278,7 @@ int rr_open(void) {
   if (p) {
     timings = fopen(p, "w");
     if (timings) {
-      setvbuf(timings, NULL, _IOFBF, 8*1024*1024);
+      setvbuf(timings, NULL, _IOFBF, 8 * 1024 * 1024);
       fprintf(timings, "frame,update,between,present_interval_ms,submit_ms,"
                        "upload_ms,passes_ms,swap_ms\n");
     }

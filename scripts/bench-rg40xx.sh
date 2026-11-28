@@ -6,11 +6,12 @@ UPDATES="${1:-3600}"
 SWAP="${STUNTRASER_SWAP_INTERVAL:-0}"
 INTERNAL="${STUNTRASER_INTERNAL:-320x240}"
 SHOTS="${STUNTRASER_SHOT_EVERY:-0}"
-[[ "$UPDATES" =~ ^[0-9]+$ && "$SWAP" =~ ^[01]$ && "$INTERNAL" =~ ^[0-9]+x[0-9]+$ && "$SHOTS" =~ ^[0-9]+$ ]] || exit 2
+DISTANCE="${STUNTRASER_DRAW_DISTANCE:-8192}"
+[[ "$UPDATES" =~ ^[0-9]+$ && "$SWAP" =~ ^[01]$ && "$INTERNAL" =~ ^[0-9]+x[0-9]+$ && "$SHOTS" =~ ^[0-9]+$ && "$DISTANCE" =~ ^[0-9]+$ ]] || exit 2
 mkdir -p "$ROOT/.work/bench"
 python3 "$ROOT/scripts/make-replay.py" "$ROOT/tools/stuntracefx/plays/speed_novice_4wd.sfx" > "$ROOT/.work/bench/novice.input"
 scp "$ROOT/.work/bench/novice.input" "$TARGET:/userdata/roms/ports/stuntraser/novice.input"
-ssh "$TARGET" "bash -s -- $UPDATES $SWAP $INTERNAL $SHOTS" <<'REMOTE'
+ssh "$TARGET" "bash -s -- $UPDATES $SWAP $INTERNAL $SHOTS $DISTANCE" <<'REMOTE'
 set -euo pipefail
 es_pid="$(pidof emulationstation || true)"
 cpu=/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
@@ -32,13 +33,13 @@ cd /userdata/roms/ports/stuntraser
 mkdir -p bench-save
 {
   uname -a
-  printf 'internal=%s swap=%s screenshot_every=%s updates=%s\n' "$3" "$2" "$4" "$1"
+  printf 'internal=%s swap=%s screenshot_every=%s updates=%s draw_distance=%s\n' "$3" "$2" "$4" "$1" "$5"
   cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq
   cat /sys/devices/platform/gpu/devfreq/gpu/cur_freq
   cat /sys/class/thermal/thermal_zone0/temp
 } > bench-hardware.txt
 XDG_RUNTIME_DIR=/var/run PORT_RESDIR="$PWD" PORT_SAVEDIR="$PWD/bench-save" \
-STUNTRASER_SWAP_INTERVAL="$2" STUNTRASER_INTERNAL="$3" \
+STUNTRASER_SWAP_INTERVAL="$2" STUNTRASER_INTERNAL="$3" STUNTRASER_DRAW_DISTANCE="$5" \
 STUNTRASER_TIMINGS="$PWD/timings.csv" STUNTRASER_SHOT_EVERY="$4" \
 STUNTRASER_SHOT="$PWD/last.ppm" SRFX_PROFILE=1 \
 timeout "$(( $1 / 60 + 120 ))" ./stuntraser.aarch64 --input novice.input --updates "$1" > bench.log 2>&1

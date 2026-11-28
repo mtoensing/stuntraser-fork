@@ -47,8 +47,8 @@ boost with the native game's standard controller layout. Start confirms menus
 and pauses the race; L/R perform sharp turns. Select + Start opens the native
 settings. PortMaster's exit combination is managed by its normal gptokeyb helper.
 
-The first start compiles and links the shader programs before the game starts,
-which currently takes around 25 seconds on the H700. The first course load also
+A loading message appears in the bottom right while shaders compile and link.
+This can take around 25 seconds on the H700. The first course load also
 builds its terrain. These loading costs are excluded from the steady racing
 measurement. Audio uses the firmware SDL2/ALSA path; controller mapping uses
 PortMaster's database, with an RG40XX-H fallback for direct SSH starts.

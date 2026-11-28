@@ -127,3 +127,19 @@ physical button test. The native game uses that same SDL2 controller state.
 Full manual race completion, subjective audio output and every course remain
 outside the measured scope. These results establish the prototype's performance
 on this hardware, not a guarantee for every course or firmware.
+
+## Draw distance comparison
+
+Two consecutive runs on the RG40XX-H used the same Easy Ride replay, 320 × 240
+internal resolution, and game updates 1800–3599. Frame captures were disabled.
+The desktop corner overlays were present in both runs.
+
+| Extra scenery limit | Average FPS | Mean interval | p99 interval | 1% low |
+| --- | ---: | ---: | ---: | ---: |
+| Near list only | 59.68 | 16.756 ms | 16.908 ms | 55.00 FPS |
+| 8192 camera-space units | 59.68 | 16.756 ms | 17.276 ms | 54.79 FPS |
+
+The moderate extension is the default. In this scene it kept the same average
+frame rate with a 0.37 ms increase in p99 frame time. Other courses have not been
+compared. Set `STUNTRASER_DRAW_DISTANCE=0` to restore the previous profile, or
+`STUNTRASER_FULL_DISTANCE=1` to try the uncapped upstream scenery.

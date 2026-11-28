@@ -45,8 +45,9 @@ Complete corresponding source: this repository and its pinned NativeSHVC submodu
 Use the d-pad or left stick to steer; the face buttons accelerate, brake and
 boost with the native game's standard controller layout. Start confirms menus
 and pauses the race. Start or a face button exits the attract-mode demo.
-L/R perform sharp turns. Select + Start opens the native
-settings. PortMaster's exit combination is managed by its normal gptokeyb helper.
+L/R perform sharp turns. Click the right stick (R3) to open settings.
+Choose **FPS COUNTER** to turn it on or off. It starts off for new saves
+and remembers your choice. PortMaster handles its exit shortcut.
 
 A loading message appears in the bottom right while shaders compile and link.
 This can take around 25 seconds on the H700. The first course load also

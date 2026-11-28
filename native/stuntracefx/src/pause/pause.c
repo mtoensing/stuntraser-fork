@@ -1276,6 +1276,11 @@ static int pause_step(const nshvc_input *in, uint16_t pad[2])
         p.ctl_on[i] = c >= 0;
     }
     p.ctl_epoch = controls_owner_epoch();
+#ifdef STUNTRASER_CONTROLLER_ONLY
+    /* R3 opens settings without the PortMaster exit chord. */
+    if (p.asking < 0 && ((ctl_press[0] | ctl_press[1]) & NSHVC_CTL_RS))
+        toggle = 1;
+#endif
 #endif
     for (i = 0; i < 2; i++) {
         press[i] = (uint16_t)(pad[i] & ~p.last[i]);

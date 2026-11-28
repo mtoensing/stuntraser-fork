@@ -3,8 +3,8 @@
  * beside the save as "options": auto-accelerate, for driving on a touch
  * screen, on until the player turns it off; and the race's view, behind
  * the car (the game's own) or from above (race/overhead.c), as the player
- * last switched it; the FPS counter (system/fps.c), shown until the player
- * hides it; and full screen or a window, full screen until the player
+ * last switched it; the FPS counter (system/fps.c), hidden until the player
+ * enables it; and full screen or a window, full screen until the player
  * chooses a window (Jeff, 2026-11-17: "full screen to be the default on
  * first launch when a user hasn't yet set their preference"); and the
  * controls, Original (the game's own: Left and Right steer, L and R the sharp
@@ -32,7 +32,7 @@ typedef struct {
     uint8_t modern;                     /* 1: Modern controls (a file of the fifth layout (5: none) reads as the default, Modern) */
 } OptionsFile;
 
-static OptionsFile options = { sizeof (OptionsFile), 1, 0, 1, 1, 1 };
+static OptionsFile options = { sizeof (OptionsFile), 1, 0, 0, 1, 1 };
 static int loaded;
 
 static void options_load(void)

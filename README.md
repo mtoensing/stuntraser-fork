@@ -28,6 +28,12 @@ The standalone Docker image uses the same Ubuntu 22.04 ARM64 toolchain
 as Sternenfuchs, with a pinned base-image digest. Output: `dist/stuntraser.zip`.
 Deploy uses the Sternenfuchs device address, override with `RG40XX_HOST`.
 
+For an offline install on KNULLI, rename the versioned install ZIP to
+`stuntraser.zip`, place it unopened in `/userdata/roms/ports/autoinstall/`,
+and open PortMaster. Its installer registers the cover and description in the
+EmulationStation Ports menu. If the menu was already open, refresh the game
+list after installation.
+
 Supply your own Stunt Race FX (USA) (Rev 1) ROM in `ports/stuntraser`.
 SHA-1: `781e376ff453a83c7bcf72339abe6b842efd9c86`.
 The launcher extracts only the data regions using the upstream manifest.

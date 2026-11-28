@@ -236,3 +236,12 @@ measurement interval as above gave these results:
 | p99 interval | 121.39 ms | 17.33 ms |
 | Worst interval | 179.67 ms | 27.60 ms |
 | Frames over 100 ms | 33 | 0 |
+
+## UI resolution on the RG40XX-H
+
+In a 16-second Night Cruise sample (updates 600–1559), rendering the whole
+scene at 320 × 240, 480 × 360 and 640 × 480 averaged 59.65, 53.95 and
+33.08 presentation FPS respectively. The full scene still defaults to
+320 × 240. With native-resolution overlays and the FPS counter enabled, the
+same replay averaged 59.71 FPS (p99 17.09 ms). The R3 menu capture was
+640 × 480 on the RG40XX-H. The in-race HUD still uses the scene resolution.

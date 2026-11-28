@@ -182,3 +182,25 @@ course's records panel for game updates 1020–1799. Average presentation rate
 rose from **3.62 FPS** to **59.71 FPS**. The updated run averaged **16.75 ms**
 per frame with a **17.51 ms** p99. The baseline included a diagnostic screenshot
 readback. This measurement covers the selection panel before the race.
+
+## King's Forest on the RG40XX-H
+
+The first Expert course was replayed with the stock KNULLI governor, 320 × 240
+internal resolution and a copy of the tester's settings. Both runs started
+with a warm shader cache and used the same driving inputs. The comparison
+covers game updates 3610–3799, where the original build dropped to single-digit
+presentation rates while the game continued updating near 60 Hz.
+
+The optimized build rejects off-screen forest blocks and trees before the
+mountain-occlusion tests. It also uses simpler meshes for the generated trees
+outside the course and omits tree parts that cover only a few pixels. The
+trees placed along the track keep their original detail. The diagnostic trace
+showed up to about 116,000 instanced vertices per frame during the slowdown.
+
+| Hardware measurement | v0.1.4 | Updated build |
+| --- | ---: | ---: |
+| Presentation FPS, affected section | 3.40 | 57.80 |
+| Worst interval, affected section | 570.73 ms | 50.30 ms |
+| Presentation FPS, updates 900–3799 | 52.40 | 59.03 |
+
+Frames were measured on the handheld with screenshot readbacks disabled.

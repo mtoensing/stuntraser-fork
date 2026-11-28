@@ -1101,9 +1101,17 @@ void fx_solid_forest_shape(FxForestShape *shape)
    behind the eye is left out, and each level's instances are drawn
    nearest first, the canopies before the trunks, so the GPU's depth test
    throws away what lies behind them before shading it. */
+#ifdef STUNTRASER_CONTROLLER_ONLY
+/* Keep the surrounding forest cheap on the handheld's vertex-texture path.
+   Trees authored on the course still use tree_detail() above. */
+#define FOREST_FLAT_PX 4.0f
+#define FOREST_RING_PX 12.0f
+#define FOREST_LEAST_PX 1.5f
+#else
 #define FOREST_FLAT_PX 2.0f
 #define FOREST_RING_PX 6.0f
 #define FOREST_LEAST_PX 0.6f
+#endif
 #define FOREST_TREES 4096
 #define FOREST_SLOTS 5
 static struct {

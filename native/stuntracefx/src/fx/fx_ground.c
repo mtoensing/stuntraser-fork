@@ -2519,7 +2519,7 @@ void fx_ground_object_end(void)
    depths (exact per pixel), so they and the mountains hide what stands
    behind them, and the plane, in the ground's depths, lies behind them all; in FOREST_BLOCK x
    FOREST_BLOCK lattice blocks, a block left out whole where its sphere is
-   behind the eye or past FOREST_WIDE of the view's sides. One player's
+   outside the view. One player's
    pictures only (two players' keep the course's trees as sprites, and so
    the land none). */
 
@@ -2528,7 +2528,6 @@ enum { FOREST_MOST = 3000, FOREST_BLOCK = 8 };
 #define FOREST_JITTER 0.3
 #define FOREST_GROVE 6.0
 #define FOREST_OPEN 0.3
-#define FOREST_WIDE 3.0
 
 static struct {
     int course, n, blocks;
@@ -2804,8 +2803,15 @@ static int forest_hidden(const double eye[3], const double m[9], const double fo
 
     for (j = 0; j < 3; j++)             /* the canopy's middle; the view's across (row 0) and down (row 1) in the world */
         c[j] = foot[j] - (j == 1 ? sh->canopy_rise * k : 0);
+    static const double circle[8][2] = {
+        { 1, 0 }, { 0.7071067811865476, 0.7071067811865476 },
+        { 0, 1 }, { -0.7071067811865476, 0.7071067811865476 },
+        { -1, 0 }, { -0.7071067811865476, -0.7071067811865476 },
+        { 0, -1 }, { 0.7071067811865476, -0.7071067811865476 }
+    };
     for (s = 0; s < 8; s++) {
-        double a = 6.283185307179586 * s / 8, x = 1.1 * sh->half * k * cos(a), y = 1.1 * sh->canopy_half_height * k * sin(a);
+        double x = 1.1 * sh->half * k * circle[s][0];
+        double y = 1.1 * sh->canopy_half_height * k * circle[s][1];
 
         for (j = 0; j < 3; j++)
             p[s][j] = c[j] + x * m[3 * j] + y * m[3 * j + 1];
@@ -2841,47 +2847,6 @@ static void view_depth(nshvc_view *view)
     view->depth_a = 0;
     view->depth_b = -fx_draw_z(1.0);
     view->depth_max = fx_draw_z(1.0 / view->near);
-}
-
-static void forest_draw(unsigned course, const double eye[3], const double m[9], double plane_y)
-{
-    nshvc_view view;
-    float left, right, top, bottom;
-    int b, i, k;
-
-    if (forest.course != (int)course)
-        forest_make(course);
-    /* the picture's view: world to view (world axis i is the view's row i
-       of m), its centre and 128 a unit in the picture's pixels, the
-       world's depths (view_depth) */
-    memset(&view, 0, sizeof view);
-    for (i = 0; i < 3; i++) {
-        view.eye[i] = (float)eye[i];
-        for (k = 0; k < 3; k++)
-            view.rot[3 * k + i] = (float)m[3 * i + k];
-    }
-    view.f = 128;
-    view.cx = (int16_t)ram_word(0x0034);
-    view.cy = (int16_t)ram_word(0x0036);
-    view.near = 1;
-    view_depth(&view);
-    fx_face_view_rect(&left, &right, &top, &bottom);
-    fx_solid_forest_begin(&view, left, right, top, bottom);
-    hills_make(eye, m, plane_y);
-    for (b = 0; b < forest.blocks; b++) {
-        double v[3], r = forest.block[b].r;
-
-        to_view(forest.block[b].mid, eye, m, v);
-        if (v[2] < -r || fabs(v[0]) > v[2] * FOREST_WIDE + r || fabs(v[1]) > v[2] * FOREST_WIDE + r)
-            continue;
-        for (i = forest.block[b].first; i < forest.block[b].first + forest.block[b].n; i++) {
-            double foot[3] = { forest.site[i][0], forest.site[i][1], forest.site[i][2] };
-
-            if (!forest_hidden(eye, m, foot, forest.site[i][3]))
-                fx_solid_forest_add(foot, forest.site[i][3]);
-        }
-    }
-    fx_solid_forest_end();
 }
 
 /* ---- the land's view for instanced meshes ----
@@ -2935,6 +2900,37 @@ static int land_sphere_seen(const double eye[3], const double m[9], const float 
         if (side[i][0] * v[0] + side[i][1] * v[1] + side[i][2] * v[2] < -r)
             return 0;
     return 1;
+}
+
+static void forest_draw(unsigned course, const double eye[3], const double m[9], double plane_y)
+{
+    nshvc_view view;
+    float side[4][3], left, right, top, bottom;
+
+    if (forest.course != (int)course)
+        forest_make(course);
+    land_view(eye, m, &view, side);
+    fx_face_view_rect(&left, &right, &top, &bottom);
+    fx_solid_forest_begin(&view, left, right, top, bottom);
+    hills_make(eye, m, plane_y);
+    for (int b = 0; b < forest.blocks; b++) {
+        double v[3];
+
+        if (!land_sphere_seen(eye, m, side, forest.block[b].mid, forest.block[b].r, v))
+            continue;
+        for (int i = forest.block[b].first; i < forest.block[b].first + forest.block[b].n; i++) {
+            double foot[3] = { forest.site[i][0], forest.site[i][1], forest.site[i][2] };
+            double k = forest.site[i][3];
+            double radius = (forest.shape.height + forest.shape.half + forest.shape.trunk_half) * k;
+
+            /* Reject only a tree whose entire conservative bound is outside
+               the view, before testing its outline against mountains. */
+            if (land_sphere_seen(eye, m, side, foot, radius, v) &&
+                !forest_hidden(eye, m, foot, k))
+                fx_solid_forest_add(foot, forest.site[i][3]);
+        }
+    }
+    fx_solid_forest_end();
 }
 
 /* ---- the city ----

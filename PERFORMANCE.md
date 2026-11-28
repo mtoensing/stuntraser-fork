@@ -204,3 +204,21 @@ showed up to about 116,000 instanced vertices per frame during the slowdown.
 | Presentation FPS, updates 900–3799 | 52.40 | 59.03 |
 
 Frames were measured on the handheld with screenshot readbacks disabled.
+
+## Other Expert courses on the RG40XX-H
+
+Stuntraser v0.1.6, KNULLI stock governor, 320 × 240 internal resolution,
+warm shader cache, no screenshot readbacks. Each Expert course was started
+directly and ran the same scripted driving input. The figures cover game
+updates 600–4049 (about 57.5 seconds of game time). The replay samples
+each course and does not cover all racing lines or a full lap.
+
+| Course | Average presentation FPS | p99 interval | Worst interval | Lowest full second |
+| --- | ---: | ---: | ---: | ---: |
+| Sea Breeze | 59.64 | 17.01 ms | 33.78 ms | 56.73 FPS |
+| White Land | 59.68 | 17.29 ms | 33.58 ms | 57.72 FPS |
+| Night Cruise | 25.86 | 121.39 ms | 179.67 ms | 12.65 FPS |
+
+Night Cruise had 33 intervals longer than 100 ms. During the drops, the
+game still logged around 60 updates per second. The cause of the rendering
+slowdown has not been isolated.

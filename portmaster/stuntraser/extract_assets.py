@@ -3,7 +3,7 @@
 the cartridge. Checks the ROM, then writes OUTDIR/cart.dat: an image of the
 cartridge with the data the game reads at its place and nothing where the
 original's code was. The list of what is data is assets.csv beside this."""
-import csv, hashlib, os, sys
+import csv, hashlib, os, sys, tempfile
 
 SHA1 = '781e376ff453a83c7bcf72339abe6b842efd9c86'
 
@@ -21,8 +21,14 @@ def main():
             start, end = int(row['start'], 16), int(row['end'], 16)
             image[start:end] = rom[start:end]
     os.makedirs(sys.argv[2], exist_ok=True)
-    with open(os.path.join(sys.argv[2], 'cart.dat'), 'wb') as f:
-        f.write(image)
+    fd, temporary = tempfile.mkstemp(dir=sys.argv[2], prefix=".cart-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(image)
+        os.replace(temporary, os.path.join(sys.argv[2], "cart.dat"))
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 main()

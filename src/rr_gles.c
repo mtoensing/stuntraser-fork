@@ -220,7 +220,7 @@ int rr_open(void) {
   SDL_GL_MakeCurrent(w, ctx);
   SDL_GL_SetSwapInterval(getenv("STUNTRASER_SWAP_INTERVAL")
                              ? atoi(getenv("STUNTRASER_SWAP_INTERVAL"))
-                             : 1);
+                             : 0);
   show_loading(w);
   fprintf(stderr, "SDL video=%s swap=%d\n", SDL_GetCurrentVideoDriver(),
           SDL_GL_GetSwapInterval());
@@ -292,8 +292,6 @@ int rr_draw(rr_frame *f) {
   SDL_GL_MakeCurrent(w, ctx);
   uint64_t begin = host_ticks_ns();
   host_window_pixels(&width, &height);
-  if (getenv("STUNTRASER_INTERNAL"))
-    sscanf(getenv("STUNTRASER_INTERNAL"), "%dx%d", &width, &height);
   glBindVertexArray(vao);
   glDisable(GL_SCISSOR_TEST);
   glColorMask(1, 1, 1, 1);

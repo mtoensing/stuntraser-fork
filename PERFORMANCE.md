@@ -143,3 +143,16 @@ The moderate extension is the default. In this scene it kept the same average
 frame rate with a 0.37 ms increase in p99 frame time. Other courses have not been
 compared. Set `STUNTRASER_DRAW_DISTANCE=0` to restore the previous profile, or
 `STUNTRASER_FULL_DISTANCE=1` to try the uncapped upstream scenery.
+
+## v0.1.0 on the stock KNULLI governor
+
+The release ZIP was extracted and launched through `Stuntraser.sh` on an
+RG40XX-H running KNULLI Scarab. Fresh extraction reproduced the existing game
+data byte for byte. The launcher completed 3,600 scripted updates and exited
+cleanly. The CPU governor remained `schedutil`.
+
+Easy Ride averaged **59.712 FPS** across updates 1800–3599 at 320 × 240
+internal resolution and 640 × 480 output. Mean frame interval was 16.747 ms,
+p99 was 17.598 ms, and the 1% low was 55.00 FPS. See the
+[recorded summary](docs/benchmarks/2026-11-28-v0.1.0-stock.json).
+The first course load is outside this interval and can briefly stutter.

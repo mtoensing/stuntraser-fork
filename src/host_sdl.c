@@ -93,7 +93,9 @@ int host_windowed(void) { return 1; }
 void host_window_pixels(int *w, int *h) {
   SDL_GL_GetDrawableSize(window, w, h);
   const char *internal = getenv("STUNTRASER_INTERNAL");
-  if (internal) {
+  if (!internal)
+    internal = "320x240";
+  {
     int iw, ih;
     if (sscanf(internal, "%dx%d", &iw, &ih) == 2 && iw > 0 && ih > 0 &&
         iw <= *w && ih <= *h) {

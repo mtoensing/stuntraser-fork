@@ -1,8 +1,8 @@
 # Stuntraser
 
-![Stuntraser gameplay cover](stuntraser/cover.png)
+![Stuntraser gameplay cover](https://github.com/mtoensing/stuntraser-fork/blob/main/portmaster/stuntraser/cover.png)
 
-Native Stunt Race FX prototype for Anbernic RG40XX-H / KNULLI / PortMaster.
+Native Stunt Race FX port for Anbernic RG40XX-H / KNULLI / PortMaster.
 Uses the current native game by Jeffrey Wilbur / Strut B and NativeSHVC,
 with this repository's SDL2 host and GLES 3.2 renderer.
 
@@ -10,8 +10,8 @@ On the RG40XX-H, a measured 30-second racing interval reaches **59.712 FPS**,
 the display's actual 59.711 Hz refresh rate, at 320x240 internally and 640x480
 output. Mean frame time: 16.75 ms; 1% low: 58.23 FPS. See PERFORMANCE.md.
 The normal PortMaster launcher also passed a 120-second scripted session.
-This is an early prototype; all courses and a manually driven complete race
-have not yet been checked.
+The RG40XX-H on KNULLI is the verified release target. Other firmware and
+full manual race completion still need testing.
 
 ## Build
 
@@ -36,7 +36,7 @@ ROMs, extracted assets, saves and private paths are excluded from Git/packages.
 ## Licenses
 
 NativeSHVC is AGPL-3.0; Stunt Race FX decompilation is CC0.
-This integration is distributed under AGPL-3.0. See LICENSE.stuntraser and packaged notices.
+This integration is distributed under AGPL-3.0. See the notices in the port folder’s licenses directory.
 Stunt Race FX game data belongs to its respective copyright holders and is not included.
 Complete corresponding source: this repository and its pinned NativeSHVC submodule.
 
@@ -44,7 +44,8 @@ Complete corresponding source: this repository and its pinned NativeSHVC submodu
 
 Use the d-pad or left stick to steer; the face buttons accelerate, brake and
 boost with the native game's standard controller layout. Start confirms menus
-and pauses the race; L/R perform sharp turns. Select + Start opens the native
+and pauses the race. Start or a face button exits the attract-mode demo.
+L/R perform sharp turns. Select + Start opens the native
 settings. PortMaster's exit combination is managed by its normal gptokeyb helper.
 
 A loading message appears in the bottom right while shaders compile and link.

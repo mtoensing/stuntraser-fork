@@ -259,6 +259,22 @@ and no screenshot readbacks. The timed sample covers updates 600–1559.
 | Night Cruise | 8192 | 59.71 | 17.32 ms | 19.34 ms |
 | Night Cruise | 12288 | 59.71 | 17.22 ms | 19.95 ms |
 
-The cutoff governs extra scenery objects. Night Cruise defaults to 12288.
-King's Forest and the remaining courses use 8192 until a longer distance is
-measured on each course. The environment overrides still apply to every course.
+The cutoff governs extra scenery objects. In v0.1.9, Night Cruise defaulted to
+12288 and the other courses used 8192. The environment overrides apply to
+every course.
+
+## Uncapped scenery screening
+
+The RG40XX-H tested the uncapped extra-scenery setting on every course with
+v0.1.9 and the stock governor. To keep the sweep short, the timed sample was
+updates 540–719 on each direct launch. A pass required at least 100 samples,
+59.4 average FPS, p99 at most 20 ms, and no frame at or above 50 ms.
+An uncapped profile passed for course IDs `00–03, 05–09, 0B, 0F, 14, 15`
+(hex). Those use the upstream scenery range. Other courses retain the
+8192 cutoff. These samples screen the opening sections and do not establish
+a full-lap or split-screen frame rate.
+
+King's Forest was checked over the longer updates 540–1019 window. It
+averaged 56.54 FPS uncapped and 58.32 FPS at 16384, so its cap stays in place.
+Sky Ramp averaged 58.71 FPS uncapped. The other capped courses had slow
+frames or too few samples to qualify in this sweep.

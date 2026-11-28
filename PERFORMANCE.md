@@ -245,3 +245,18 @@ scene at 320 × 240, 480 × 360 and 640 × 480 averaged 59.65, 53.95 and
 320 × 240. With native-resolution overlays and the FPS counter enabled, the
 same replay averaged 59.71 FPS (p99 17.09 ms). The R3 menu capture was
 640 × 480 on the RG40XX-H. The in-race HUD still uses the scene resolution.
+
+## Extended scenery range on Expert courses
+
+On the RG40XX-H, v0.1.8 ran the same replay at both scenery cutoffs with
+the stock CPU governor, a warm shader cache, 320 × 240 internal resolution
+and no screenshot readbacks. The timed sample covers updates 600–1559.
+
+| Course | Extra scenery cutoff | Average FPS | p99 interval | Worst interval |
+| --- | ---: | ---: | ---: | ---: |
+| King's Forest | 8192 | 58.46 | 32.54 ms | 37.34 ms |
+| King's Forest | 12288 | 56.78 | 32.26 ms | 42.30 ms |
+| Night Cruise | 8192 | 59.71 | 17.32 ms | 19.34 ms |
+| Night Cruise | 12288 | 59.71 | 17.22 ms | 19.95 ms |
+
+The cutoff governs extra scenery objects. The default stays at 8192.

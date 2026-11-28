@@ -17,6 +17,10 @@ void host_set_app_name(const char *d, const char *t) {
 void host_init(int argc, char **argv) {
   (void)argc;
   (void)argv;
+  /* KNULLI's Mali framebuffer window can lack SDL keyboard focus.
+     Keep reading the controller while PortMaster owns the display. */
+  SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1",
+                          SDL_HINT_OVERRIDE);
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER)) {
     fprintf(stderr, "SDL: %s\n", SDL_GetError());
     exit(1);
@@ -88,8 +92,15 @@ void *host_window_handle(void) { return window; }
 int host_windowed(void) { return 1; }
 void host_window_pixels(int *w, int *h) {
   SDL_GL_GetDrawableSize(window, w, h);
-  const char *internal=getenv("STUNTRASER_INTERNAL");
-  if(internal){int iw,ih;if(sscanf(internal,"%dx%d",&iw,&ih)==2&&iw>0&&ih>0&&iw<=*w&&ih<=*h){*w=iw;*h=ih;}}
+  const char *internal = getenv("STUNTRASER_INTERNAL");
+  if (internal) {
+    int iw, ih;
+    if (sscanf(internal, "%dx%d", &iw, &ih) == 2 && iw > 0 && ih > 0 &&
+        iw <= *w && ih <= *h) {
+      *w = iw;
+      *h = ih;
+    }
+  }
 }
 void *host_window_take(int *w, int *h) {
   int x, y;
@@ -160,11 +171,31 @@ int host_poll_event(host_event *ev, uint32_t wait) {
     ev->down = e.type == SDL_KEYDOWN;
   }
   if (e.type == SDL_CONTROLLERDEVICEADDED) {
-    for (int i = 0; i < 4; i++)
-      if (!pads[i]) {
-        pads[i] = SDL_GameControllerOpen(e.cdevice.which);
+    SDL_LockJoysticks();
+    const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(e.cdevice.which);
+    int slot = -1;
+    for (int i = 0; i < 4; i++) {
+      if (pads[i] && SDL_JoystickInstanceID(
+                         SDL_GameControllerGetJoystick(pads[i])) == id) {
+        slot = -1;
         break;
       }
+      if (!pads[i] && slot < 0)
+        slot = i;
+    }
+    if (slot >= 0)
+      pads[slot] = SDL_GameControllerOpen(e.cdevice.which);
+    SDL_UnlockJoysticks();
+  } else if (e.type == SDL_CONTROLLERDEVICEREMOVED) {
+    SDL_LockJoysticks();
+    for (int i = 0; i < 4; i++) {
+      if (pads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(
+                         pads[i])) == e.cdevice.which) {
+        SDL_GameControllerClose(pads[i]);
+        pads[i] = NULL;
+      }
+    }
+    SDL_UnlockJoysticks();
   }
   return 1;
 }
@@ -200,9 +231,13 @@ void host_audio_close(void) {
 }
 int host_pad_read(int index, host_pad *p) {
   memset(p, 0, sizeof *p);
-  if (index < 0 || index >= 4 || !pads[index] ||
-      !SDL_GameControllerGetAttached(pads[index]))
+  if (index < 0 || index >= 4)
     return 0;
+  SDL_LockJoysticks();
+  if (!pads[index] || !SDL_GameControllerGetAttached(pads[index])) {
+    SDL_UnlockJoysticks();
+    return 0;
+  }
   SDL_GameController *g = pads[index];
   p->x = SDL_GameControllerGetAxis(g, SDL_CONTROLLER_AXIS_LEFTX) / 32768.f;
   p->y = SDL_GameControllerGetAxis(g, SDL_CONTROLLER_AXIS_LEFTY) / 32768.f;
@@ -240,8 +275,10 @@ int host_pad_read(int index, host_pad *p) {
                                  "Up",     "Right", "Down", "Left"};
   for (int i = 0; i < 16; i++)
     snprintf(p->label[i], sizeof p->label[i], "%s", labels[i]);
-  p->id = 1 + index;
+  p->id =
+      1 + (uint64_t)SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g));
   snprintf(p->name, sizeof p->name, "%s", SDL_GameControllerName(g));
+  SDL_UnlockJoysticks();
   return 1;
 }
 void host_safe_area(float *l, float *t, float *r, float *b) {

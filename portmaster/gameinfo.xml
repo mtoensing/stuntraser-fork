@@ -3,7 +3,7 @@
   <game>
     <path>./Stuntraser.sh</path>
     <name>Stuntraser</name>
-    <desc>Native Stunt Race FX port for the RG40XX-H.</desc>
+    <desc>Native Stunt Race FX port that targets 60 FPS and scales to fill widescreen displays.</desc>
     <genre>Racing</genre>
     <image>./stuntraser/cover.png</image>
   </game>

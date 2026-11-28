@@ -11,7 +11,7 @@
     "porter": [
       "mtoensing"
     ],
-    "desc": "Native ARM64 port of Stunt Race FX with SDL2 and OpenGL ES. Tested on the RG40XX-H with KNULLI. Requires your own USA Rev 1 ROM.",
+    "desc": "Native Stunt Race FX port that targets 60 FPS and scales to fill widescreen displays. Requires your own USA Rev 1 ROM.",
     "desc_md": null,
     "inst": "Copy your own Stunt Race FX (USA) (Rev 1) .sfc or .smc ROM into ports/stuntraser. SHA-1: 781e376ff453a83c7bcf72339abe6b842efd9c86. Game data is extracted locally on first launch.",
     "inst_md": null,

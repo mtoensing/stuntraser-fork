@@ -66,10 +66,9 @@
  * which covers the whole range, from no turn through Original's Left and Right
  * turn to its L and R sharp turn (object/gsu_record.c CarControlsToRecord,
  * fx/race/fx_drive.c FxSteerFromInput). It comes from the first of: a held L
- * or R, full lock at once; the touch wheel's position; a controller's left
- * stick (the most deflected where one player has several); the d-pad's or the
- * keyboard's Left and Right, which have no range, as a value that grows from 0
- * to 1 over half a second while held and is 0 when let go. The stick and the
+ * or R, full lock at once; the touch wheel's position; the d-pad or keyboard
+ * Left and Right, ramping up while held; a controller's left stick (the most
+ * deflected where one player has several). The stick and the
  * wheel have no turn within a fifth of their travel (the wheel's Left of the
  * Original) and reach 1 at nine tenths (its L and R): the wheel's own two
  * thresholds, so the range between is what the Original's two steps skip.
@@ -629,10 +628,10 @@ static void steer_make(int p, uint16_t dig, float axis, int wheel_on)
         steer_value[p] = ramp[p] = 1;
     else if (wheel_on)
         steer_value[p] = steer_axis(wheel_turn);
-    else if (axis != 0)
-        steer_value[p] = axis;
-    else
+    else if (dir)
         steer_value[p] = ramp[p];
+    else
+        steer_value[p] = axis;
 }
 
 /* the controller c's stick, as a steer value; 0 for a stick held as it appeared */

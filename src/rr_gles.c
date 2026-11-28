@@ -6,9 +6,11 @@
 #include "rr.h"
 #include <GLES3/gl31.h>
 #include <SDL.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #define NT 16384
 #define NS 256
 static SDL_GLContext ctx;
@@ -19,8 +21,10 @@ typedef struct {
   int w, h, layers, format, array, fresh, own;
 } Texture;
 static Texture tex[NT], screens[13];
-static GLuint vs[RR_PROGRAMS], fs[RR_PROGRAMS], game[NS], game_mesh[NS],
-    prog[RR_PROGRAMS][NS], ubo, ssbo, vao;
+static GLuint prog[RR_PROGRAMS][NS], ubo, ssbo, vao;
+static uint64_t driver_key;
+static unsigned cache_hits, cache_misses;
+static int cache_enabled;
 static int width, height;
 static char *preloaded[5];
 static FILE *timings;
@@ -61,23 +65,108 @@ static GLuint compile(GLenum type, const char *s) {
   }
   return v;
 }
-static GLuint program(int p, int g) {
-  if (prog[p][g])
-    return prog[p][g];
-  GLuint v = glCreateProgram();
-  glAttachShader(v, vs[p]);
-  glAttachShader(v, g ? (p == 17 ? game_mesh[g] : game[g]) : fs[p]);
-  glLinkProgram(v);
-  GLint ok;
-  glGetProgramiv(v, GL_LINK_STATUS, &ok);
-  if (!ok) {
+/* Include both shader sources and the driver identity. Cache files are
+ * local to the save folder and can be discarded at any time. */
+static uint64_t hash_string(uint64_t key, const char *s) {
+  do {
+    key = (key ^ (unsigned char)*s) * UINT64_C(1099511628211);
+  } while (*s++);
+  return key;
+}
+
+#define MAX_PROGRAM_BINARY (16 * 1024 * 1024)
+
+static int load_program(GLuint program, const char *path) {
+  FILE *file = fopen(path, "rb");
+  if (!file)
+    return 0;
+  uint32_t header[2];
+  GLint linked = GL_FALSE;
+  if (fread(header, sizeof *header, 2, file) == 2 && header[1] &&
+      header[1] <= MAX_PROGRAM_BINARY) {
+    void *data = malloc(header[1]);
+    if (data && fread(data, 1, header[1], file) == header[1] &&
+        fgetc(file) == EOF) {
+      glProgramBinary(program, header[0], data, (GLsizei)header[1]);
+      glGetProgramiv(program, GL_LINK_STATUS, &linked);
+      /* A driver can reject a previously saved binary. Fall back to GLSL. */
+      while (glGetError() != GL_NO_ERROR) {
+      }
+    }
+    free(data);
+  }
+  fclose(file);
+  return linked == GL_TRUE;
+}
+
+static void save_program(GLuint program, const char *path) {
+  GLint size = 0;
+  glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &size);
+  if (size <= 0 || size > MAX_PROGRAM_BINARY)
+    return;
+  void *data = malloc((size_t)size);
+  if (!data)
+    return;
+  GLenum format = 0;
+  GLsizei written = 0;
+  glGetProgramBinary(program, size, &written, &format, data);
+  if (written > 0) {
+    char temporary[2100];
+    snprintf(temporary, sizeof temporary, "%s.XXXXXX", path);
+    int fd = mkstemp(temporary);
+    if (fd >= 0) {
+      FILE *file = fdopen(fd, "wb");
+      if (file) {
+        const uint32_t header[] = {format, (uint32_t)written};
+        int ok = fwrite(header, sizeof *header, 2, file) == 2 &&
+                 fwrite(data, 1, (size_t)written, file) == (size_t)written;
+        if (fclose(file) == 0 && ok)
+          rename(temporary, path);
+      } else {
+        close(fd);
+      }
+      unlink(temporary);
+    }
+  }
+  free(data);
+}
+
+static void prepare_program(int p, int g, const char *vertex,
+                            const char *fragment, GLuint *vs, GLuint *fs) {
+  GLuint program = glCreateProgram();
+  char path[2048];
+  uint64_t key = hash_string(hash_string(driver_key, vertex), fragment);
+  int length = snprintf(path, sizeof path, "%s/shader-cache/%016" PRIx64 ".bin",
+                        host_save_dir(), key);
+  int use_cache = cache_enabled && length > 0 && (size_t)length < sizeof path;
+  if (use_cache && load_program(program, path)) {
+    cache_hits++;
+    prog[p][g] = program;
+    return;
+  }
+  cache_misses++;
+  if (!*vs)
+    *vs = compile(GL_VERTEX_SHADER, vertex);
+  if (!*fs)
+    *fs = compile(GL_FRAGMENT_SHADER, fragment);
+  if (use_cache)
+    glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+  glAttachShader(program, *vs);
+  glAttachShader(program, *fs);
+  glLinkProgram(program);
+  GLint linked;
+  glGetProgramiv(program, GL_LINK_STATUS, &linked);
+  if (!linked) {
     char log[8192];
-    glGetProgramInfoLog(v, sizeof log, NULL, log);
+    glGetProgramInfoLog(program, sizeof log, NULL, log);
     fprintf(stderr, "program %d/%d: %s\n", p, g, log);
     fatal("link");
   }
-  return prog[p][g] = v;
+  if (use_cache)
+    save_program(program, path);
+  prog[p][g] = program;
 }
+
 static GLenum target(Texture *t) {
   return t->array ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
 }
@@ -243,37 +332,60 @@ int rr_open(void) {
   glBindVertexArray(vao);
   glGenBuffers(1, &ubo);
   glGenBuffers(1, &ssbo);
+  uint64_t started = host_ticks_ns();
+  GLint formats = 0;
+  glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+  char directory[2048];
+  int length =
+      snprintf(directory, sizeof directory, "%s/shader-cache", host_save_dir());
+  cache_enabled = formats > 0 && length > 0 &&
+                  (size_t)length < sizeof directory && host_mkdir(directory);
+  driver_key =
+      hash_string(UINT64_C(14695981039346656037), "stuntraser-cache-v1");
+  const GLenum identity[] = {GL_VENDOR, GL_RENDERER, GL_VERSION,
+                             GL_SHADING_LANGUAGE_VERSION};
+  for (size_t i = 0; i < sizeof identity / sizeof *identity; i++) {
+    const char *value = (const char *)glGetString(identity[i]);
+    driver_key = hash_string(driver_key, value ? value : "");
+  }
+
+  char *vertices[RR_PROGRAMS];
+  GLuint vertex_handles[RR_PROGRAMS] = {0};
   for (int k = 0; k < RR_PROGRAMS; k++) {
     char name[64];
     snprintf(name, sizeof name, "%d.vert", k);
-    char *s = readfile(name);
-    vs[k] = compile(GL_VERTEX_SHADER, s);
-    free(s);
+    vertices[k] = readfile(name);
     snprintf(name, sizeof name, "%d.frag", k);
-    s = readfile(name);
-    fs[k] = compile(GL_FRAGMENT_SHADER, s);
-    free(s);
+    char *fragment = readfile(name);
+    GLuint fs = 0;
+    prepare_program(k, 0, vertices[k], fragment, &vertex_handles[k], &fs);
+    glDeleteShader(fs);
+    free(fragment);
   }
-  /* Link before the game clock starts, including game materials that would
-     otherwise introduce a long stall at the first terrain/water draw. */
-  for (int k = 0; k < RR_PROGRAMS; k++)
-    program(k, 0);
+  /* Prepare race materials here so a cache miss does not stall mid-race. */
   static const char *materials[] = {"fade.gles", "ground.gles", "ocean.gles",
                                     "pause_blur.gles", "terrain.gles"};
   for (int k = 0; k < 5; k++) {
     int id = NS - 1 - k;
     preloaded[k] = readfile(materials[k]);
-    game[id] = compile(GL_FRAGMENT_SHADER, preloaded[k]);
     char meshname[80];
     snprintf(meshname, sizeof meshname, "%.*s.mesh.gles",
              (int)(strlen(materials[k]) - 5), materials[k]);
-    char *ms = readfile(meshname);
-    game_mesh[id] = compile(GL_FRAGMENT_SHADER, ms);
-    free(ms);
-    program(6, id);
-    program(7, id);
-    program(17, id);
+    char *mesh = readfile(meshname);
+    GLuint fs = 0, mesh_fs = 0;
+    prepare_program(6, id, vertices[6], preloaded[k], &vertex_handles[6], &fs);
+    prepare_program(7, id, vertices[7], preloaded[k], &vertex_handles[7], &fs);
+    prepare_program(17, id, vertices[17], mesh, &vertex_handles[17], &mesh_fs);
+    glDeleteShader(fs);
+    glDeleteShader(mesh_fs);
+    free(mesh);
   }
+  for (int k = 0; k < RR_PROGRAMS; k++) {
+    glDeleteShader(vertex_handles[k]);
+    free(vertices[k]);
+  }
+  fprintf(stderr, "GLES startup: %.2f s (%u cached, %u linked)\n",
+          (host_ticks_ns() - started) / 1e9, cache_hits, cache_misses);
   const char *p = getenv("STUNTRASER_TIMINGS");
   if (p) {
     timings = fopen(p, "w");
@@ -311,8 +423,6 @@ int rr_draw(rr_frame *f) {
         break;
       }
     if (cached >= 0) {
-      game[id] = game[cached];
-      game_mesh[id] = game_mesh[cached];
       prog[6][id] = prog[6][cached];
       prog[7][id] = prog[7][cached];
       prog[17][id] = prog[17][cached];
@@ -549,7 +659,10 @@ int rr_draw(rr_frame *f) {
         glScissor(x, y, ex > x ? ex - x : 0, ey > y ? ey - y : 0);
       } else
         glDisable(GL_SCISSOR_TEST);
-      glUseProgram(program(c->program, c->shader));
+      GLuint program = prog[c->program][c->shader];
+      if (!program)
+        fatal("unprepared render program");
+      glUseProgram(program);
       glBindBufferRange(GL_UNIFORM_BUFFER, 0, ubo, c->uniform * stride,
                         sizeof(rr_uniform));
       for (int j = 0; j < RR_TEX_SLOTS; j++) {

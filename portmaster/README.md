@@ -50,8 +50,11 @@ L/R perform sharp turns. Click the right stick (R3) to open settings.
 Choose **FPS COUNTER** to turn it on or off. It starts off for new saves
 and remembers your choice. PortMaster handles its exit shortcut.
 
-A loading message appears in the bottom right while shaders compile and link.
-This can take around 25 seconds on the H700. The first course load also
-builds its terrain. These loading costs are excluded from the steady racing
-measurement. Audio uses the firmware SDL2/ALSA path; controller mapping uses
+A loading message appears in the bottom right while the renderer prepares 36
+shader programs. On the RG40XX-H and RG40XX-V, this stage took about 29 seconds
+with an empty cache and 0.05–0.06 seconds with a populated cache. The renderer
+saves programs on drivers that support program binaries and reuses them on
+later launches. A new driver or modified
+shader source triggers recompilation. The first course load also builds its
+terrain. Steady racing measurements exclude these loading costs. Audio uses the firmware SDL2/ALSA path; controller mapping uses
 PortMaster's database, with an RG40XX-H fallback for direct SSH starts.

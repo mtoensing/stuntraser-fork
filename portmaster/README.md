@@ -1,6 +1,6 @@
 # Stuntraser
 
-![Stuntraser cover illustration](stuntraser/cover.png)
+![Stuntraser gameplay cover](stuntraser/cover.png)
 
 Native Stunt Race FX prototype for Anbernic RG40XX-H / KNULLI / PortMaster.
 Uses the current native game by Jeffrey Wilbur / Strut B and NativeSHVC,

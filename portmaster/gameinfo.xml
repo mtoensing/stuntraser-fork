@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gameList>
+  <game>
+    <path>./Stuntraser.sh</path>
+    <name>Stuntraser</name>
+    <desc>Native Stunt Race FX port for the RG40XX-H.</desc>
+    <genre>Racing</genre>
+    <image>./stuntraser/cover.png</image>
+  </game>
+</gameList>

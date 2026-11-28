@@ -13,11 +13,13 @@ cp build/shaders/* dist/stuntraser/shaders/
 cp -r portmaster/stuntraser/. dist/stuntraser/
 cp portmaster/Stuntraser.sh dist/
 cp portmaster/port.json dist/port.json
+cp portmaster/gameinfo.xml dist/gameinfo.xml
+cp portmaster/stuntraser/cover.png dist/cover.png
 cp portmaster/README.md dist/README.md
 file dist/stuntraser/stuntraser.aarch64
 readelf -d dist/stuntraser/stuntraser.aarch64 | grep NEEDED
 cd dist
 rm -f stuntraser.zip stuntraser-pr.zip
 zip -qr stuntraser.zip Stuntraser.sh stuntraser -x "*/cart.dat" "*.sfc" "*.smc" "*/save/*" "*/log.txt" "*/timings.csv"
-zip -qr stuntraser-pr.zip Stuntraser.sh stuntraser port.json README.md -x "*/cart.dat" "*.sfc" "*.smc" "*/save/*" "*/log.txt" "*/timings.csv"
+zip -qr stuntraser-pr.zip Stuntraser.sh stuntraser port.json README.md gameinfo.xml cover.png -x "*/cart.dat" "*.sfc" "*.smc" "*/save/*" "*/log.txt" "*/timings.csv"
 '

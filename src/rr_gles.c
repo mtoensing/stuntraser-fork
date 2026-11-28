@@ -20,7 +20,8 @@ typedef struct {
   int slot, dirty;
   int w, h, layers, format, array, fresh, own;
 } Texture;
-static Texture tex[NT], screens[13];
+static Texture tex[NT], screens[13], overlay_screen;
+static Texture *presented = &screens[12];
 static GLuint prog[RR_PROGRAMS][NS], ubo, ssbo, vao;
 static uint64_t driver_key;
 static unsigned cache_hits, cache_misses;
@@ -574,6 +575,9 @@ int rr_draw(rr_frame *f) {
                blocks, GL_STREAM_DRAW);
   free(blocks);
   uint64_t uploaded = host_ticks_ns();
+  int drawable_w, drawable_h;
+  SDL_GL_GetDrawableSize(w, &drawable_w, &drawable_h);
+  Texture *out = &screens[12];
   GLuint bound_names[RR_TEX_SLOTS];
   GLenum bound_targets[RR_TEX_SLOTS];
   for (int j = 0; j < RR_TEX_SLOTS; j++) {
@@ -633,6 +637,24 @@ int rr_draw(rr_frame *f) {
       rr_cmd *c = &f->cmds[ci];
       if (!c->vertices || !c->instances)
         continue;
+      /* NativeSHVC appends its overlays as the final window commands.
+         Keep their logical coordinates and enlarge only the viewport. */
+      if (c->program == 11 && p->target == RR_TARGET_WINDOW &&
+          pi + 1 == f->npasses && t != &overlay_screen &&
+          drawable_w > 0 && drawable_h > 0 &&
+          (drawable_w != width || drawable_h != height)) {
+        if (!overlay_screen.name || overlay_screen.w != drawable_w ||
+            overlay_screen.h != drawable_h) {
+          glActiveTexture(GL_TEXTURE0);
+          create(&overlay_screen, drawable_w, drawable_h, 1, RR_BGRA8, 0, 0, 0);
+        }
+        glDisable(GL_SCISSOR_TEST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, t->fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, overlay_screen.fbo);
+        glBlitFramebuffer(0, 0, t->w, t->h, 0, 0, drawable_w, drawable_h,
+                          GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        t = out = &overlay_screen;
+      }
       rr_uniform u = f->uniforms[c->uniform];
       u.f[0][0] = t->w;
       u.f[0][1] = t->h;
@@ -725,14 +747,12 @@ int rr_draw(rr_frame *f) {
     }
   }
   glDisable(GL_SCISSOR_TEST);
-  Texture *out = &screens[12];
+  presented = out;
   if (out->name) {
-    int ww, hh;
-    SDL_GL_GetDrawableSize(w, &ww, &hh);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, out->fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glBlitFramebuffer(0, 0, width, height, 0, hh, ww, 0, GL_COLOR_BUFFER_BIT,
-                      GL_NEAREST);
+    glBlitFramebuffer(0, 0, out->w, out->h, 0, drawable_h, drawable_w, 0,
+                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
   }
   GLenum error = glGetError();
   if (error != GL_NO_ERROR) {
@@ -744,7 +764,9 @@ int rr_draw(rr_frame *f) {
                             ? strtoul(getenv("STUNTRASER_SHOT_EVERY"), NULL, 10)
                             : 120;
   if (shot && *shot && shot_every && frames % shot_every == shot_every - 1) {
-    uint32_t *px = malloc((size_t)width * height * 4);
+    uint32_t *px = malloc((size_t)out->w * out->h * sizeof *px);
+    if (!px)
+      fatal("screenshot allocation");
     int sw, sh;
     rr_read(px, &sw, &sh);
     SDL_GL_MakeCurrent(w, ctx);
@@ -778,7 +800,7 @@ int rr_draw(rr_frame *f) {
   return 1;
 }
 int rr_read(uint32_t *argb, int *w, int *h) {
-  Texture *t = &screens[12];
+  Texture *t = presented;
   if (!t->name) {
     *w = *h = 0;
     return 0;

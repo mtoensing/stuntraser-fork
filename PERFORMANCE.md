@@ -222,3 +222,17 @@ each course and does not cover all racing lines or a full lap.
 Night Cruise had 33 intervals longer than 100 ms. During the drops, the
 game still logged around 60 updates per second. The cause of the rendering
 slowdown has not been isolated.
+
+## Night Cruise window geometry
+
+The generated city used a separate quad for each lit window. The handheld build
+uses a coarser window grid on those buildings. The same RG40XX-H replay and
+measurement interval as above gave these results:
+
+| Metric | v0.1.6 | v0.1.7 |
+| --- | ---: | ---: |
+| Average presentation FPS | 25.86 | 59.71 |
+| Lowest full second | 12.65 FPS | 59.08 FPS |
+| p99 interval | 121.39 ms | 17.33 ms |
+| Worst interval | 179.67 ms | 27.60 ms |
+| Frames over 100 ms | 33 | 0 |

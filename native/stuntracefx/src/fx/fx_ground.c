@@ -2963,6 +2963,15 @@ enum { CITY_KINDS = 12, CITY_MOST = 2048 };
 #define CITY_REACH 26000.0
 #define CITY_EMPTY 0.12
 #define CITY_LIT 0.55
+#ifdef STUNTRASER_CONTROLLER_ONLY
+/* Wider spacing keeps the lit skyline while reducing the number of
+   individual window quads submitted for the generated city. */
+#define CITY_WINDOW_X 0.42f
+#define CITY_WINDOW_Y 0.48f
+#else
+#define CITY_WINDOW_X 0.14f
+#define CITY_WINDOW_Y 0.16f
+#endif
 static const struct {
     float w, d, h;                  /* across x, across z, up: in its size */
 } city_shape[CITY_KINDS] = {
@@ -3062,7 +3071,7 @@ static uint32_t city_mesh(int k, const uint32_t c[6], nshvc_mesh_vertex *v)
         float ox = nx * w + (side & 1 ? -w : 0), oz = nz * d + (side & 1 ? 0 : -d);
         float ax = side & 1 ? 1.0f : 0, az = side & 1 ? 0 : 1.0f;
         float q[4][3] = { { ox, 0, oz }, { ox + ax * span, 0, oz + az * span }, { ox + ax * span, -h, oz + az * span }, { ox, -h, oz } };
-        int cols = (int)fmaxf(1, roundf(span / 0.14f)), rows = (int)fmaxf(1, roundf(h / 0.16f)), r, col;
+        int cols = (int)fmaxf(1, roundf(span / CITY_WINDOW_X)), rows = (int)fmaxf(1, roundf(h / CITY_WINDOW_Y)), r, col;
 
         float facing[3] = { nx, 0, nz };
 

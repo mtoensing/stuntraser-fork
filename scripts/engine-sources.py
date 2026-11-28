@@ -40,7 +40,13 @@ s=p.read_text()
 anchor='    nparked = 0;'
 pos=s.index(anchor,s.index('void fx_far_pass(void)'))
 s=s[:pos]+'''    const char *limit = getenv("STUNTRASER_DRAW_DISTANCE");
-    long distance = limit ? strtol(limit, NULL, 10) : 8192;
+    /* Use the larger cutoff only on courses measured with enough headroom. */
+    static const int measured_distance[0x17] = {
+        [0x07] = 12288, /* Night Cruise */
+    };
+    int course_distance = g.course < sizeof measured_distance / sizeof measured_distance[0]
+                        ? measured_distance[g.course] : 0;
+    long distance = limit ? strtol(limit, NULL, 10) : course_distance ? course_distance : 8192;
     int full = getenv("STUNTRASER_FULL_DISTANCE") != NULL;
 
 '''+s[pos:]

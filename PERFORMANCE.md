@@ -259,4 +259,6 @@ and no screenshot readbacks. The timed sample covers updates 600–1559.
 | Night Cruise | 8192 | 59.71 | 17.32 ms | 19.34 ms |
 | Night Cruise | 12288 | 59.71 | 17.22 ms | 19.95 ms |
 
-The cutoff governs extra scenery objects. The default stays at 8192.
+The cutoff governs extra scenery objects. Night Cruise defaults to 12288.
+King's Forest and the remaining courses use 8192 until a longer distance is
+measured on each course. The environment overrides still apply to every course.

@@ -885,13 +885,26 @@ static int demo_frame(void)
 int DemoRun(int which)
 {
     static const uint16_t offsets[3] = {0x0000, 0x006B, 0x00FC};
+    static uint16_t previous_buttons;
+    const uint16_t buttons = frame_state.pad_now[0];
     int r;
 
     if (flow.state != FLOW_DEMO) {
+        previous_buttons = buttons;
         demo_start(offsets[which & 3]);
         flow.state = FLOW_DEMO;
         return 0;
     }
+    /* Read fresh input every update. The demo script can suppress the
+       original race-step input check, and a tap can fall between steps. */
+    const uint16_t dismiss = PAD_START | PAD_A | PAD_B | PAD_X | PAD_Y;
+    if ((buttons & ~previous_buttons & dismiss) && !(flow.demo_flags & 0x0040)) {
+        flow.demo_flags |= 0x0041;      /* reuse the normal button-exit path */
+        flow.wait = WAIT_NONE;
+        flow.demo_mode = DEMO_WAIT_FADE;
+        demo_fade_out();
+    }
+    previous_buttons = buttons;
     r = demo_frame();
     if (r)
         flow.state = FLOW_OFF;

@@ -1701,6 +1701,7 @@ void fx_scaled_row(uint16_t x, uint16_t y, uint16_t n, uint16_t tu, uint16_t du,
 /* The static: rows from a square of noise, the original's own generator's,
    made once. */
 static nshvc_image noise_image;
+static uint8_t noise_pixels[256 * 256];
 
 static uint16_t noise_step(uint16_t s)
 {
@@ -1724,19 +1725,20 @@ static uint16_t static_seed[128];
 nshvc_image fx_noise_image(void)
 {
     if (!noise_image.id) {
-        static uint8_t t[256 * 256];
         uint16_t s = 0x1234;
         int i;
 
         for (i = 0; i < 256 * 256; i++) {
             s = noise_step(s);
-            t[i] = (uint8_t)(0x80 + 0x10 * (s & 7));
+            noise_pixels[i] = (uint8_t)(0x80 + 0x10 * (s & 7));
         }
         noise_image = nshvc_image_create(256, 256, NSHVC_IMAGE_INDEXED);
-        nshvc_image_write(noise_image, t);
+        nshvc_image_write(noise_image, noise_pixels);
     }
     return noise_image;
 }
+
+const uint8_t *fx_noise_pixels(void) { return noise_pixels; }
 
 uint16_t fx_static_seed(int line)
 {

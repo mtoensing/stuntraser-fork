@@ -657,9 +657,13 @@ static void hint_refresh(void)
                  : nshvc_display_info().keyboard        ? "KEY OR BUTTON"
                                                         : "BUTTON",
                  pause_controls[p.asking].name);
+#ifdef STUNTRASER_CONTROLLER_ONLY
+        snprintf(line2, sizeof line2, "R3 TO CANCEL");
+#else
         snprintf(line2, sizeof line2, "%s", CORNER_BUTTON ? "ESCAPE, SELECT + START OR A CLICK TO CANCEL"
                                             : KEY_EVENTS  ? "ESCAPE OR SELECT + START TO CANCEL"
                                                           : "SELECT + START TO CANCEL");
+#endif
         colour = GOLD;
     } else {
         line1[0] = 0;                   /* no hint for the items (Jeff, 2026-11-17: "unnecessary") */
@@ -1278,18 +1282,22 @@ static int pause_step(const nshvc_input *in, uint16_t pad[2])
     p.ctl_epoch = controls_owner_epoch();
 #ifdef STUNTRASER_CONTROLLER_ONLY
     /* R3 opens settings without the PortMaster exit chord. */
-    if (p.asking < 0 && ((ctl_press[0] | ctl_press[1]) & NSHVC_CTL_RS))
+    if ((ctl_press[0] | ctl_press[1]) & NSHVC_CTL_RS)
         toggle = 1;
 #endif
 #endif
     for (i = 0; i < 2; i++) {
         press[i] = (uint16_t)(pad[i] & ~p.last[i]);
         p.last[i] = pad[i];
+#ifndef STUNTRASER_CONTROLLER_ONLY
         if ((pad[i] & PAD_SELECT) && (press[i] & PAD_START))
             toggle = 1;
+#endif
     }
+#ifndef STUNTRASER_CONTROLLER_ONLY
     if (key_pressed(in, VK_ESCAPE))
         toggle = 1;
+#endif
     request = p.requested;
     p.requested = 0;
     clicked = panel_click(in, &item);

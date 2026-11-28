@@ -170,3 +170,15 @@ p99, 53.07 FPS 1% low). See the
 On this device the renderer took 29.20 seconds to prepare all 36 shader
 programs with an empty cache and 0.05 seconds to load them from the cache.
 These times exclude course loading.
+
+## Course selection on the RG40XX-H
+
+The course selection's animated static backdrop previously submitted more than
+7,000 individual draw commands per frame. It now uses one wrapping indexed
+texture. The generated noise and per-line palette still animate.
+
+On KNULLI with the stock governor, an Easy Ride selection replay held on the
+course's records panel for game updates 1020–1799. Average presentation rate
+rose from **3.62 FPS** to **59.71 FPS**. The updated run averaged **16.75 ms**
+per frame with a **17.51 ms** p99. The baseline included a diagnostic screenshot
+readback. This measurement covers the selection panel before the race.

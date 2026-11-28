@@ -742,6 +742,11 @@ int CourseMenuRun(void)
 
     /* the menu's loop, shared by both openings */
     case S_MENU_LOOP:
+#ifdef STUNTRASER_CONTROLLER_ONLY
+        /* Keep the preview cadence unless there is an input to handle. */
+        if (frame_state.menu_pressed[0] || frame_state.menu_pressed[1])
+            step_wait = 0;
+#endif
         if (step_wait > 0) {
             step_wait--;
             break;

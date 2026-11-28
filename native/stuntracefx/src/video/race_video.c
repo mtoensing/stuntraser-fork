@@ -960,29 +960,50 @@ int race_course_full_window(void)
  * full window's screen the original's picture is at the origin and the map
  * wraps around it.
  */
+static void image_wrap(nshvc_draw_list list, nshvc_image image, int size,
+                       int x, int y, int w, int h, int u, int v);
+
 static void course_static_draw(nshvc_draw_list list)
 {
+    static nshvc_image backdrop;
+    static uint8_t previous_cells[sizeof course_static_cells], pixels[256 * 256];
+    static uint16_t previous_seeds[128];
+    uint16_t seeds[128];
     const ScreenShape *sh = screen_shape();
-    nshvc_image noise = fx_noise_image();
-    int full = race_course_full_window(), w = full ? sh->width : 256, h = full ? sh->height : 224;
-    int ox = full ? sh->origin_x : 0, oy = full ? sh->origin_y : 0, y, x;
+    int full = race_course_full_window();
 
-    if (!noise.id)
+    if (!fx_noise_image().id)
         return;
-    for (y = 0; y < h; y++) {
-        int my = (y - oy + 1) & 255, cell_y = my >> 3, j = my & 7;
+    for (int i = 0; i < 128; i++)
+        seeds[i] = fx_static_seed(i);
+    if (!backdrop.id || memcmp(previous_cells, course_static_cells, sizeof previous_cells)
+        || memcmp(previous_seeds, seeds, sizeof seeds)) {
+        const uint8_t *noise = fx_noise_pixels();
 
-        for (x = -((-ox) & 7); x < w; x += 8) {
-            int mx = (x - ox) & 255, k = course_static_cells[cell_y * 32 + (mx >> 3)];
-            uint16_t seed = fx_static_seed(8 * (k % 16) + j);
-            int u = ((seed & 0xFF) + 8 * (k / 16)) & 255, first = 256 - u < 8 ? 256 - u : 8;
+        if (!backdrop.id)
+            backdrop = nshvc_image_create(256, 256, NSHVC_IMAGE_INDEXED);
+        /* Resolve the repeated strips once into an indexed image. The
+           palette is still applied at draw time, including per-line changes. */
+        for (int y = 0; y < 256; y++) {
+            for (int x = 0; x < 256; x += 8) {
+                int cell = course_static_cells[(y >> 3) * 32 + (x >> 3)];
+                uint16_t seed = seeds[8 * (cell % 16) + (y & 7)];
+                const uint8_t *row = noise + (seed >> 8) * 256;
+                int u = ((seed & 255) + 8 * (cell / 16)) & 255;
+                uint8_t *dst = pixels + y * 256 + x;
+                int first = 256 - u < 8 ? 256 - u : 8;
 
-            image_quad_scaled(list, noise, (float)x, (float)y, (float)first, 1.0f, u, seed >> 8, first, 1, 0, 0);
-            if (first < 8)
-                image_quad_scaled(list, noise, (float)(x + first), (float)y, (float)(8 - first), 1.0f, 0, seed >> 8,
-                                  8 - first, 1, 0, 0);
+                memcpy(dst, row + u, first);
+                if (first < 8)
+                    memcpy(dst + first, row, 8 - first);
+            }
         }
+        nshvc_image_write(backdrop, pixels);
+        memcpy(previous_cells, course_static_cells, sizeof previous_cells);
+        memcpy(previous_seeds, seeds, sizeof seeds);
     }
+    image_wrap(list, backdrop, 256, 0, 0, full ? sh->width : 256, full ? sh->height : 224,
+               full ? -sh->origin_x : 0, full ? 1 - sh->origin_y : 1);
 }
 
 /* ---- what the screen's lines take ---- */

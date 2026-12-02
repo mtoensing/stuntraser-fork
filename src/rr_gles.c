@@ -132,8 +132,12 @@ static void save_program(GLuint program, const char *path) {
   free(data);
 }
 
+static int trace_shader_startup;
+
 static void prepare_program(int p, int g, const char *vertex,
                             const char *fragment, GLuint *vs, GLuint *fs) {
+  if (trace_shader_startup)
+    fprintf(stderr, "GLES shader %d/%d: prepare\n", p, g);
   GLuint program = glCreateProgram();
   char path[2048];
   uint64_t key = hash_string(hash_string(driver_key, vertex), fragment);
@@ -146,14 +150,22 @@ static void prepare_program(int p, int g, const char *vertex,
     return;
   }
   cache_misses++;
-  if (!*vs)
+  if (!*vs) {
+    if (trace_shader_startup)
+      fprintf(stderr, "GLES shader %d/%d: compile vertex\n", p, g);
     *vs = compile(GL_VERTEX_SHADER, vertex);
-  if (!*fs)
+  }
+  if (!*fs) {
+    if (trace_shader_startup)
+      fprintf(stderr, "GLES shader %d/%d: compile fragment\n", p, g);
     *fs = compile(GL_FRAGMENT_SHADER, fragment);
+  }
   if (use_cache)
     glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
   glAttachShader(program, *vs);
   glAttachShader(program, *fs);
+  if (trace_shader_startup)
+    fprintf(stderr, "GLES shader %d/%d: link\n", p, g);
   glLinkProgram(program);
   GLint linked;
   glGetProgramiv(program, GL_LINK_STATUS, &linked);
@@ -314,9 +326,14 @@ int rr_open(void) {
   show_loading(w);
   fprintf(stderr, "SDL video=%s swap=%d\n", SDL_GetCurrentVideoDriver(),
           SDL_GL_GetSwapInterval());
+  const char *renderer = (const char *)glGetString(GL_RENDERER);
+  int panfrost = renderer && strstr(renderer, "Panfrost");
+  trace_shader_startup = panfrost || getenv("STUNTRASER_TRACE_SHADER_STARTUP");
   fprintf(stderr, "GLES vendor=%s renderer=%s version=%s\n",
-          glGetString(GL_VENDOR), glGetString(GL_RENDERER),
+          glGetString(GL_VENDOR), renderer ? renderer : "unknown",
           glGetString(GL_VERSION));
+  if (trace_shader_startup)
+    fprintf(stderr, "GLES startup: initialize samplers and buffers\n");
   GLuint samplers[2];
   glGenSamplers(2, samplers);
   for (int i = 0; i < 2; i++) {
@@ -335,7 +352,11 @@ int rr_open(void) {
   glGenBuffers(1, &ssbo);
   uint64_t started = host_ticks_ns();
   GLint formats = 0;
-  glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+  /* Use Mesa's normal shader cache on Panfrost while diagnosing startup. */
+  if (panfrost)
+    fprintf(stderr, "GLES startup: program binary cache bypassed on Panfrost\n");
+  else
+    glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
   char directory[2048];
   int length =
       snprintf(directory, sizeof directory, "%s/shader-cache", host_save_dir());

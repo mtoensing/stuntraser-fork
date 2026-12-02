@@ -4,6 +4,7 @@
  */
 #include "host.h"
 #include "rr.h"
+#include "../upstream/nativeshvc/src/engine/shaders/programs.h"
 #include <GLES3/gl31.h>
 #include <SDL.h>
 #include <inttypes.h>
@@ -371,9 +372,12 @@ int rr_open(void) {
     driver_key = hash_string(driver_key, value ? value : "");
   }
 
-  char *vertices[RR_PROGRAMS];
+  char *vertices[RR_PROGRAMS] = {0};
   GLuint vertex_handles[RR_PROGRAMS] = {0};
   for (int k = 0; k < RR_PROGRAMS; k++) {
+    /* Stunt Race FX uses the Mode 7 multiplier, not its background pass. */
+    if (k == P_MODE7)
+      continue;
     char name[64];
     snprintf(name, sizeof name, "%d.vert", k);
     vertices[k] = readfile(name);
@@ -403,7 +407,8 @@ int rr_open(void) {
     free(mesh);
   }
   for (int k = 0; k < RR_PROGRAMS; k++) {
-    glDeleteShader(vertex_handles[k]);
+    if (vertex_handles[k])
+      glDeleteShader(vertex_handles[k]);
     free(vertices[k]);
   }
   fprintf(stderr, "GLES startup: %.2f s (%u cached, %u linked)\n",
@@ -703,6 +708,17 @@ int rr_draw(rr_frame *f) {
       } else
         glDisable(GL_SCISSOR_TEST);
       GLuint program = prog[c->program][c->shader];
+      if (!program && c->program == P_MODE7 && c->shader == 0) {
+        char *vertex = readfile("3.vert");
+        char *fragment = readfile("3.frag");
+        GLuint vs = 0, fs = 0;
+        prepare_program(P_MODE7, 0, vertex, fragment, &vs, &fs);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        free(vertex);
+        free(fragment);
+        program = prog[P_MODE7][0];
+      }
       if (!program)
         fatal("unprepared render program");
       glUseProgram(program);

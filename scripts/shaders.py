@@ -13,7 +13,7 @@ def convert(src,stage,dest,mesh=False):
         p=pathlib.Path(td)/('shader.'+stage); p.write_text(src)
         spv=pathlib.Path(td)/'s.spv'
         subprocess.run(['glslangValidator','-V','-DFRAG' if stage=='frag' else '-DVERT','-I'+str(e),'-o',str(spv),str(p)],check=True,stdout=subprocess.DEVNULL)
-        cmd=['spirv-cross',str(spv),'--es','--version','320','--no-420pack-extension']
+        cmd=['spirv-cross',str(spv),'--es','--version','310','--no-420pack-extension']
         if stage=='vert': cmd += ['--fixup-clipspace']
         result=subprocess.check_output(cmd,text=True)
         result=result.replace('noperspective ', '')
@@ -50,6 +50,15 @@ def convert(src,stage,dest,mesh=False):
         elif mesh:
             result=re.sub(r'(?m)^(layout\()',r'layout(location = 15) in highp vec3 stun_clip;\n\1',result,count=1)
             result=result.replace('void main()\n{','void main()\n{\n    if (any(lessThan(stun_clip, vec3(0.0)))) discard;')
+        # Link inter-stage varyings by name on ES 3.1. Custom game fragments
+        # and engine fragments use different names for the same locations.
+        direction = 'out' if stage == 'vert' else 'in'
+        declaration = rf'layout\(location = (\d+)\) ({direction} (?:[a-z]+p )?\w+ )(\w+);'
+        for binding, qualifier, name in re.findall(declaration, result):
+            result = re.sub(
+                rf'layout\(location = {binding}\) {qualifier}{name};',
+                f'{qualifier}stun_varying_{binding};', result)
+            result = re.sub(rf'\b{name}\b', f'stun_varying_{binding}', result)
         dest.write_text(result)
 for k,name in enumerate(programs):
     for stage in ('vert','frag'):

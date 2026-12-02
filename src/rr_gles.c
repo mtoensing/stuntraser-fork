@@ -1,4 +1,4 @@
-/* NativeSHVC rr.h backend for GLES 3.2. No Vulkan or window-system dependency.
+/* NativeSHVC rr.h backend for GLES 3.1. No Vulkan or window-system dependency.
  * Logical texture rows run from GL's bottom upwards; presentation flips once.
  * Single-sample prototype; engine geometry is vertex-pulled from an SSBO.
  */

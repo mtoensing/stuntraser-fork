@@ -4,7 +4,7 @@
 
 Native Stunt Race FX port for Anbernic RG40XX-H / KNULLI / PortMaster.
 Uses the current native game by Jeffrey Wilbur / Strut B and NativeSHVC,
-with this repository's SDL2 host and GLES 3.2 renderer.
+with this repository's SDL2 host and GLES 3.1 renderer.
 
 On the RG40XX-H, a measured 30-second racing interval reaches **59.712 FPS**,
 the display's actual 59.711 Hz refresh rate, at 320x240 internally and 640x480
